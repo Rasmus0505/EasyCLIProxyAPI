@@ -55,6 +55,16 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; resize: vertical;
 }
 .as-account-form { display: grid; gap: 10px; }
+.as-account-mode { display: flex; gap: 4px; padding: 3px; border-radius: 9px; background: var(--color-surface-subtle); }
+.as-account-mode button {
+  flex: 1; border: 0; border-radius: 7px; padding: 7px 10px; background: transparent;
+  color: var(--color-text-secondary); cursor: pointer; font: inherit;
+}
+.as-account-mode button.is-active { background: var(--color-surface); color: var(--color-text-primary); box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+.as-account-batch {
+  width: 100%; padding: 10px; border: 1px solid var(--color-border-default); border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle); color: var(--color-text-primary); font: 12px/1.55 monospace; resize: vertical;
+}
 .as-account-form label { display: grid; gap: 5px; color: var(--color-text-secondary); font-size: 12px; }
 .as-account-form input {
   width: 100%; min-height: 34px; padding: 7px 9px; border: 1px solid var(--color-border-default);

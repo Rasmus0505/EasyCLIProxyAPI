@@ -308,8 +308,8 @@ export function QuotaPage() {
                     onSaveNote={(nextNote) => saveCredentialNote(file, nextNote)}
                     signIn={signInRequiredKeys.has(key) ? {
                       pending: reauth.pending === fileName, busy: Boolean(reauth.pending),
-                      onSignIn: canReauthenticate(file) ? () => setEntry(file) : undefined,
-                      onCancel: reauth.cancel, ...(copyUrl ? { copyUrl, onCopyLink: () => copySignInLink(copyUrl) } : {}),
+                      onSignIn: canReauthenticate(file) ? () => void signInAgain(file, false) : undefined,
+                      onCancel: reauth.cancel,
                     } : undefined} />
                 );
               })}

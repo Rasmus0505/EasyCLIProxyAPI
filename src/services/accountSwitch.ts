@@ -109,6 +109,8 @@ export interface CodexAccountImportInput {
   proxy?: string;
 }
 
+export type CodexAccountBatchImportInput = CodexAccountImportInput;
+
 export type PlatformVisualMeta = {
   id: SwitchPlatformId;
   category: PlatformCategory;
@@ -152,6 +154,8 @@ export const accountSwitchApi = {
   importJson: (platform: SwitchPlatformId, payload: string) => invoke<ImportBatchResult>('account_switch_import_json', { platform, payload }),
   importCodexAccount: (input: CodexAccountImportInput) =>
     invoke<ImportBatchResult>('account_switch_import_codex_account', { ...input }),
+  importCodexAccounts: (inputs: CodexAccountBatchImportInput[]) =>
+    invoke<ImportBatchResult>('account_switch_import_codex_accounts', { inputs }),
   exportJson: (platform: SwitchPlatformId, accountIds?: string[]) => invoke<string>('account_switch_export_json', { platform, accountIds: optionalIds(accountIds) }),
   startOauth: (platform: SwitchPlatformId) => invoke<OAuthSessionView>('account_switch_oauth_start', { platform }),
   pollOauth: (sessionId: string) => invoke<OAuthSessionView>('account_switch_oauth_poll', { sessionId }),

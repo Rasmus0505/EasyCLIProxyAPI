@@ -119,7 +119,8 @@ ecpa_core::runtime::rpc_routes! {
         ecpa_account_switch => [
             account_switch_get_catalog, account_switch_list_accounts, account_switch_inspect_platform,
             account_switch_import_local, account_switch_preview_cpa_oauth,
-            account_switch_import_cpa_oauth, account_switch_import_json, account_switch_import_codex_account, account_switch_export_json,
+            account_switch_import_cpa_oauth, account_switch_import_json, account_switch_import_codex_account,
+            account_switch_import_codex_accounts, account_switch_export_json,
             account_switch_oauth_start, account_switch_oauth_poll, account_switch_oauth_cancel,
             account_switch_decouple_proxy, account_switch_switch_account, account_switch_refresh_quota,
             account_switch_update_account_meta, account_switch_delete_accounts,

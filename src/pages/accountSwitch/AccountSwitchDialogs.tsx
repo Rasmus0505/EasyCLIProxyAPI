@@ -15,13 +15,16 @@ import { isTauri, openMany } from '../../services/platform';
 import { managementApi } from '../../services/managementApi';
 import {
   accountSwitchApi, type AccountGroup, type AccountSummary, type CpaImportCandidate,
+  type CodexAccountBatchImportInput,
   type GroupAction, type PlatformRuntimeStatus,
   type SwitchAccountOptions, type SwitchPlatformId,
 } from '../../services/accountSwitch';
+import { parseCodexAccountLines } from '../../services/codexAccountBindings';
 import { cx, errorText, isProxyMode, toggleListValue, toggleSetValue } from './AccountSwitchHelpers';
 import { BusyButton, SwitchDialogActions, SyncTargetsChecklist } from './AccountSwitchParts';
 
 type AddTab = 'local' | 'account' | 'cpa' | 'json';
+type AddAccountMode = 'single' | 'batch';
 const ADD_TABS: readonly AddTab[] = ['local', 'account', 'cpa', 'json'];
 const GROUP_COLOR_PRESETS = ['#3b82f6', '#10b981', '#8b5cf6', '#f59e0b', '#ec4899', '#64748b'];
 const PRESERVED_EXPORT_KEYS = new Set(['format', 'platform', 'planType', 'plan', 'source']);
@@ -57,6 +60,8 @@ export function AddAccountDialog({
   const [accountPassword, setAccountPassword] = useState('');
   const [accountTotp, setAccountTotp] = useState('');
   const [accountProxy, setAccountProxy] = useState('');
+  const [accountMode, setAccountMode] = useState<AddAccountMode>('single');
+  const [accountBatchText, setAccountBatchText] = useState('');
   const [cpaCandidates, setCpaCandidates] = useState<CpaImportCandidate[]>([]);
   const [cpaLoading, setCpaLoading] = useState(false);
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
@@ -182,23 +187,34 @@ export function AddAccountDialog({
             ) : (
               <div className="as-account-form">
                 <p className="as-dialog-hint">{t('accountSwitch.addDialog.accountHint')}</p>
-                <label><span>{t('credentialEntry.accountEmail')}</span><input type="email" autoComplete="username" value={accountEmail} onChange={(event) => setAccountEmail(event.currentTarget.value)} disabled={busy} /></label>
-                <label><span>{t('credentialEntry.accountPassword')}</span><input type="password" autoComplete="current-password" value={accountPassword} onChange={(event) => setAccountPassword(event.currentTarget.value)} disabled={busy} /></label>
-                <label><span>{t('credentialEntry.accountTotp')}</span><input type="password" autoComplete="one-time-code" spellCheck={false} value={accountTotp} onChange={(event) => setAccountTotp(event.currentTarget.value)} disabled={busy} /></label>
-                <label><span>{t('credentialEntry.accountProxy')}</span><input type="text" spellCheck={false} placeholder={t('credentialEntry.accountProxyPlaceholder')} value={accountProxy} onChange={(event) => setAccountProxy(event.currentTarget.value)} disabled={busy} /></label>
+                <div className="as-account-mode">
+                  <button type="button" className={accountMode === 'single' ? 'is-active' : ''} onClick={() => setAccountMode('single')}>{t('credentialEntry.accountSingle')}</button>
+                  <button type="button" className={accountMode === 'batch' ? 'is-active' : ''} onClick={() => setAccountMode('batch')}>{t('credentialEntry.accountBatch')}</button>
+                </div>
+                {accountMode === 'batch' ? (
+                  <textarea className="as-account-batch" autoComplete="off" spellCheck={false} rows={7} disabled={busy}
+                    placeholder={t('credentialEntry.accountBatchPlaceholder')}
+                    value={accountBatchText} onChange={(event) => setAccountBatchText(event.currentTarget.value)} />
+                ) : (
+                  <>
+                    <label><span>{t('credentialEntry.accountEmail')}</span><input type="email" autoComplete="username" value={accountEmail} onChange={(event) => setAccountEmail(event.currentTarget.value)} disabled={busy} /></label>
+                    <label><span>{t('credentialEntry.accountPassword')}</span><input type="password" autoComplete="current-password" value={accountPassword} onChange={(event) => setAccountPassword(event.currentTarget.value)} disabled={busy} /></label>
+                    <label><span>{t('credentialEntry.accountTotp')}</span><input type="password" autoComplete="one-time-code" spellCheck={false} value={accountTotp} onChange={(event) => setAccountTotp(event.currentTarget.value)} disabled={busy} /></label>
+                    <label><span>{t('credentialEntry.accountProxy')}</span><input type="text" spellCheck={false} placeholder={t('credentialEntry.accountProxyPlaceholder')} value={accountProxy} onChange={(event) => setAccountProxy(event.currentTarget.value)} disabled={busy} /></label>
+                  </>
+                )}
                 <div className="as-dialog-panel-actions">
                   <BusyButton
                     busy={busy}
-                    disabled={!accountEmail.trim() || !accountPassword}
+                    disabled={accountMode === 'batch' ? !accountBatchText.trim() : !accountEmail.trim() || !accountPassword}
                     icon={<KeyRound size={15} aria-hidden="true" />}
-                    label={t('accountSwitch.addDialog.accountImport')}
+                    label={t(accountMode === 'batch' ? 'credentialEntry.accountBatchSubmit' : 'accountSwitch.addDialog.accountImport')}
                     onClick={() => void runBusy(async () => {
-                      const batch = await accountSwitchApi.importCodexAccount({
-                        email: accountEmail.trim(),
-                        password: accountPassword,
-                        totpSecret: accountTotp.trim(),
-                        proxy: accountProxy.trim() || undefined,
-                      });
+                      const inputs = accountMode === 'batch'
+                        ? parseCodexAccountLines(accountBatchText)
+                        : [{ email: accountEmail.trim(), password: accountPassword, totpSecret: accountTotp.trim(), proxy: accountProxy.trim() || undefined }];
+                      if (!inputs.length) throw new Error(t('credentialEntry.accountEmpty'));
+                      const batch = await accountSwitchApi.importCodexAccounts(inputs);
                       if (batch.errors.length > 0 && batch.imported === 0 && batch.updated === 0) {
                         setError(batch.errors.join('; '));
                         return;

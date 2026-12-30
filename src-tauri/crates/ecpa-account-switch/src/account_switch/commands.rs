@@ -211,6 +211,51 @@ pub(crate) async fn account_switch_import_codex_account(
 }
 
 #[ecpa_macros::ecpa_command]
+pub(crate) async fn account_switch_import_codex_accounts(
+    gui_config_state: State<'_, GuiConfigState>,
+    inputs: Vec<serde_json::Value>,
+) -> Result<ImportBatchResult, String> {
+    let configured_proxy = gui_config_state.snapshot().ok().map(|value| value.proxy_url);
+    let mut records: Vec<serde_json::Value> = Vec::new();
+    for input in inputs {
+        let email = input.get("email").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+        let password = input.get("password").and_then(|value| value.as_str()).unwrap_or("").to_string();
+        let totp_secret = input.get("totpSecret").and_then(|value| value.as_str()).unwrap_or("").to_string();
+        let proxy = input.get("proxy").and_then(|value| value.as_str()).map(str::trim).filter(|value| !value.is_empty()).map(str::to_string);
+        if email.is_empty() || password.is_empty() {
+            continue;
+        }
+        let proxy = proxy.or_else(|| configured_proxy.clone()).filter(|value| !value.trim().is_empty());
+        if let Ok(login) = ecpa_core::codex_account::login_codex_account(
+            &email,
+            &password,
+            &totp_secret,
+            proxy.as_deref(),
+            std::time::Duration::from_secs(180),
+        ).await {
+            records.push(json!({
+                "type": "codex",
+                "email": login.email,
+                "access_token": login.access_token,
+                "refresh_token": login.refresh_token,
+                "id_token": login.id_token,
+                "account_id": login.account_id,
+                "plan_type": login.plan_type,
+                "expired": login.expires_at,
+                "last_refresh": login.obtained_at,
+            }));
+        }
+    }
+    if records.is_empty() {
+        return Ok(ImportBatchResult::default());
+    }
+    let payload = serde_json::to_string(&json!(records)).map_err(|_| "无法生成 Codex 账号记录".to_string())?;
+    run_blocking("Codex account batch import", move || {
+        import_json_payload(&AccountVault::open_default()?, SwitchPlatformId::Codex, &payload)
+    }).await
+}
+
+#[ecpa_macros::ecpa_command]
 pub(crate) async fn account_switch_export_json(platform: String, account_ids: Option<Vec<String>>) -> Result<String, String> {
     let platform = SwitchPlatformId::parse(&platform)?;
     run_blocking("JSON export", move || export_json_payload(&AccountVault::open_default()?, platform, account_ids)).await

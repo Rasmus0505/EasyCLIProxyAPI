@@ -39,6 +39,7 @@ import '../styles/providers-shared.css';
 import '../styles/responsive-providers.css';
 
 type OAuthProviderId = 'codex' | 'claude' | 'antigravity' | 'kimi' | 'xai' | 'devin' | 'copilot' | 'meta';
+type OAuthEntryMode = { provider: OAuthProviderId; mode: 'browser' | 'account' };
 type OAuthProviderState = {
   url?: string; userCode?: string; state?: string; status: 'idle' | 'waiting' | 'success' | 'error';
   error?: string; polling?: boolean; callbackUrl?: string; callbackSubmitting?: boolean;
@@ -138,7 +139,7 @@ export function OAuthLoginPage({
   const [accounts, setAccounts] = useState<Map<string, OAuthAccountSummary[]> | null>(null);
   const [states, setStates] = useState<Partial<Record<OAuthProviderId, OAuthProviderState>>>(cachedStates);
   const [activeId, setActiveId] = useState<OAuthProviderId | null>(null);
-  const [entry, setEntry] = useState<OAuthProviderId | null>(null);
+  const [entry, setEntry] = useState<OAuthEntryMode | null>(null);
   const linkOnly = useRef(false);
   const feedback = useAppNotice();
   const { showNotice } = feedback;
@@ -286,8 +287,8 @@ export function OAuthLoginPage({
 
   return (
     <section className="page management-page oauth-login-page">
-      {entry ? <CredentialEntryDialog provider={entry} onClose={() => setEntry(null)}
-        onBrowser={manual => { linkOnly.current = manual; setActiveId(entry); void startLogin(entry); }}
+      {entry ? <CredentialEntryDialog provider={entry.provider} onClose={() => setEntry(null)}
+        onBrowser={manual => { linkOnly.current = manual; setActiveId(entry.provider); void startLogin(entry.provider); }}
         onImported={count => { showNotice({ key: 'authFiles.uploaded', variables: { count } }, 'success'); void loadAccounts(); }} /> : null}
       <FloatingNotice key={feedback.revision} notice={feedback.notice} onDismiss={feedback.clearNotice} />
       <Notice tone="info" variant="box" className="oauth-intro" title={t('oauth.intro.title')}
@@ -313,7 +314,10 @@ export function OAuthLoginPage({
               actionIsAdd={isAdd} actionTitle={browsersLoading ? t('oauth.browser.detecting') : undefined}
               actionLabel={waiting ? t('oauth.waitingAuthorization') : t(isAdd ? 'oauth.addAccount' : 'oauth.signIn')}
               onAction={() => {
-                if (!directChoice) { setEntry(p.id); return; }
+                if (!directChoice) {
+                  setEntry({ provider: p.id, mode: p.id === 'codex' && !isAdd ? 'account' : 'browser' });
+                  return;
+                }
                 setActiveId(p.id); void startLogin(p.id);
               }}
               onOpenAccounts={onOpenAuthFiles ? () => onOpenAuthFiles(p.id) : undefined} />

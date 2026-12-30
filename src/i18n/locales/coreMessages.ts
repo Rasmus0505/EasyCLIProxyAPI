@@ -6,6 +6,7 @@ const coreTable: Record<string, CoreRow> = {
   "credentialEntry.account": ["账号密码 2FA", "Email password + 2FA"],
   "credentialEntry.accountHint": ["输入邮箱、密码和 Authenticator 2FA。登录成功后直接写入凭证；勾选保存后，凭证失效时会自动重新获取 Token。", "Enter the email, password and Authenticator 2FA code. A successful login writes the credential directly; when saved, expired credentials are renewed automatically."],
   "credentialEntry.accountBatchHint": ["每行一个账号：邮箱----密码----2FA密钥。2FA 密钥支持 Base32 或 otpauth://totp/。", "One account per line: email----password----2FA secret. The secret may be Base32 or an otpauth://totp/ URI."],
+  "credentialEntry.accountBatchPlaceholder": ["邮箱----密码----2FA密钥", "email----password----2FA-secret"],
   "credentialEntry.accountBatchTargetHint": ["批量模式不会把整批账号绑定到当前打开的凭证。每行会按账号 ID/邮箱自动匹配已有凭证，匹配不到才新建。", "Batch mode does not bind every account to the credential you opened. Each row is matched to an existing credential by account ID/email, and a new one is created only when no match exists."],
   "credentialEntry.accountEmail": ["账号邮箱", "Account email"],
   "credentialEntry.accountPassword": ["账号密码", "Password"],
