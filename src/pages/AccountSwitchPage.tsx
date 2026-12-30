@@ -45,7 +45,7 @@ type ActiveView = 'overview' | SwitchPlatformId;
 type LayoutMode = 'compact' | 'list' | 'cards';
 type ModalState =
   | null
-  | { kind: 'add'; platform: SwitchPlatformId; tab: 'local' | 'oauth' | 'cpa' | 'json'; allowPlatformSelect?: boolean }
+  | { kind: 'add'; platform: SwitchPlatformId; tab: 'local' | 'account' | 'cpa' | 'json'; allowPlatformSelect?: boolean }
   | { kind: 'switch'; platform: SwitchPlatformId; account: AccountSummary }
   | { kind: 'edit'; account: AccountSummary }
   | { kind: 'groups' }

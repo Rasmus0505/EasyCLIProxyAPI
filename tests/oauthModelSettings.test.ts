@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   authFileExcludedRulesFromPayload,
+  loadCredentialModelCatalog,
   loadOAuthModelSettings,
   saveOAuthModelSettings,
   saveOAuthProviderExclusions,
@@ -59,6 +60,21 @@ function createApi() {
 }
 
 describe('OAuth model settings scopes', () => {
+  it('falls back to the provider catalog when a disabled credential returns no models', async () => {
+    const reads: string[] = [];
+    const api = {
+      async get(path: string): Promise<unknown> {
+        reads.push(path);
+        if (path === '/credentials/models') return { models: [] };
+        if (path.startsWith('/routing/model-definitions/')) return { models };
+        throw new Error('unexpected read');
+      },
+    };
+    expect((await loadCredentialModelCatalog('disabled.json', 'codex', api)).map((model) => model.id))
+      .toEqual([modelId, 'gpt-5.4', 'gpt-image-2']);
+    expect(reads).toEqual(['/credentials/models', '/routing/model-definitions/codex']);
+  });
+
   it('serializes simultaneous provider edits and preserves unrelated values verbatim', async () => {
     const { api, globalRules } = createApi();
     globalRules[' CODEX '] = ['old'];

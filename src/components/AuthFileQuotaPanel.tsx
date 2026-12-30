@@ -55,11 +55,11 @@ export const AuthFileQuotaPanel = memo(function AuthFileQuotaPanel({
   ].filter(Boolean).join(' · ') : '';
   const resetExpiries = quotaResetExpiries(quota);
 
-  const retryButton = file.disabled !== true ? (
+  const retryButton = (
     <button type="button" className="secondary-button tiny-button credential-quota-retry" disabled={disabled} onClick={onRefresh}>
       <RefreshCw size={11} aria-hidden="true" /><span>{t('common.retry')}</span>
     </button>
-  ) : null;
+  );
 
   const renderRow = ({ row, rowIndex }: { row: QuotaState['rows'][number]; rowIndex: number }) => {
     const percent = row.remainingPercent !== null && Number.isFinite(row.remainingPercent)
@@ -156,7 +156,7 @@ export const AuthFileQuotaPanel = memo(function AuthFileQuotaPanel({
       {quota.status === 'idle' ? (
         <div className="credential-quota-idle-row">
           <p className="credential-quota-empty">{t(file.disabled === true ? 'authFiles.status.disabled' : dense ? 'quota.notFetched' : 'authFiles.settings.quotaIdle')}</p>
-          {dense && file.disabled !== true ? (
+          {dense ? (
             <button type="button" className="link-button credential-quota-fetch-inline" disabled={disabled} onClick={onRefresh}>
               <RefreshCw size={11} aria-hidden="true" />{t('ui.credQuota.fetchQuotaNow')}
             </button>
@@ -166,7 +166,7 @@ export const AuthFileQuotaPanel = memo(function AuthFileQuotaPanel({
       {quota.status === 'error' ? (
         <div className="credential-quota-error" role="status">
           {dense && error ? (
-            <div className={`credential-quota-error-box${file.disabled !== true ? ' has-retry' : ''}`}>
+            <div className="credential-quota-error-box has-retry">
               <details className="credential-quota-error-details">
                 <summary title={error}><CircleAlert size={13} aria-hidden="true" /><span>{t('authFiles.quota.failed')}</span><ChevronDown size={12} className="credential-quota-chevron" aria-hidden="true" /></summary>
                 <small>{error}</small>

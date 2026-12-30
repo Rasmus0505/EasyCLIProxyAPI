@@ -17,7 +17,7 @@ type AuthEvidenceKind = 'reauth' | 'deactivated' | 'positive';
 type AuthEvidence = { kind: AuthEvidenceKind; observedAtMs: number | null; statusCode: number | null };
 
 const credentialQuotaKey = (file: AuthFile) => `${authFileName(file)}::${normalizeAuthIndex(file.auth_index ?? file.authIndex)}`;
-export const REAUTH_PROVIDERS = new Set(['claude', 'codex', 'antigravity']);
+export const REAUTH_PROVIDERS = new Set(['claude', 'codex', 'antigravity', 'kimi', 'xai', 'devin', 'copilot', 'meta']);
 export const credentialProvider = (file: AuthFile) => normalizeOAuthProvider(readString(file, 'provider', 'type', 'account_type'));
 export const canReauthenticate = (file: AuthFile) => REAUTH_PROVIDERS.has(credentialProvider(file));
 
@@ -210,6 +210,9 @@ function getCredentialStatusEvidence(file: AuthFile): AuthEvidence | null {
   }
   statusCode ??= readHttpStatusFromText(rawDetails);
   const observedAtMs = readCredentialObservedAtMs(file);
+  if (readBoolean(file, 'requires_sign_in', 'requiresSignIn') || readString(file, 'renewal_state', 'renewalState') === 'expired_sign_in_required') {
+    return { kind: DEACTIVATED_RE.test(rawDetails) ? 'deactivated' : 'reauth', observedAtMs, statusCode };
+  }
   if (rawDetails || statusCode !== null || health.tone === 'error') {
     const kind = classifyAuthSignal(statusCode, rawDetails, health.label);
     if (kind === 'deactivated' || kind === 'reauth' || kind === 'positive') return { kind, observedAtMs, statusCode };
@@ -237,7 +240,7 @@ function getQuotaStatusEvidence(quota: QuotaState | undefined): AuthEvidence | n
 export function evaluateCredentialSignIn(file: AuthFile, quota?: QuotaState): CredentialSignInEvaluation {
   if (!isOAuthCredentialFile(file)) return 'none';
   const health = authFileHealth(file);
-  if (health.disabled || health.suspension !== undefined) return 'none';
+  if (health.suspension !== undefined) return 'none';
   const evidences = [getCredentialStatusEvidence(file), getQuotaStatusEvidence(quota)].filter((x): x is AuthEvidence => x !== null);
   let latestPositive = 0;
   for (const e of evidences) if (e.kind === 'positive' && e.observedAtMs !== null && e.observedAtMs > latestPositive) latestPositive = e.observedAtMs;

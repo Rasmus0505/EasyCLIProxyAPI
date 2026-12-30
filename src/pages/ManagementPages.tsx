@@ -10,6 +10,7 @@ import grokIcon from '../assets/icons/grok.svg';
 import kimiIcon from '../assets/icons/kimi-light.svg';
 import metaIcon from '../assets/icons/meta.svg';
 import { Notice } from '../components/Notice';
+import { CredentialEntryDialog } from '../components/CredentialEntryDialog';
 import { PageHeader } from '../components/PageHeader';
 import { Select } from '../components/Select';
 import { Tabs } from '../components/Tabs';
@@ -129,14 +130,16 @@ export function OAuthManagementPage() {
 }
 
 export function OAuthLoginPage({
-  onOpenAuthFiles, onOpenFeaturedPlugins, selectedBrowser = NO_AUTO_OPEN_BROWSER_ID, browsersLoading = false,
+  onOpenAuthFiles, onOpenFeaturedPlugins, selectedBrowser = NO_AUTO_OPEN_BROWSER_ID, browsersLoading = false, directChoice = false,
 }: {
-  onOpenAuthFiles?: (provider?: string) => void; onOpenFeaturedPlugins?: () => void; selectedBrowser?: string; browsersLoading?: boolean;
+  onOpenAuthFiles?: (provider?: string) => void; onOpenFeaturedPlugins?: () => void; selectedBrowser?: string; browsersLoading?: boolean; directChoice?: boolean;
 } = {}) {
   const { t } = useI18n();
   const [accounts, setAccounts] = useState<Map<string, OAuthAccountSummary[]> | null>(null);
   const [states, setStates] = useState<Partial<Record<OAuthProviderId, OAuthProviderState>>>(cachedStates);
   const [activeId, setActiveId] = useState<OAuthProviderId | null>(null);
+  const [entry, setEntry] = useState<OAuthProviderId | null>(null);
+  const linkOnly = useRef(false);
   const feedback = useAppNotice();
   const { showNotice } = feedback;
   const canPick = useRuntimeCapabilities().canOpenLocalBrowser;
@@ -205,13 +208,14 @@ export function OAuthLoginPage({
   }, [clearTimer, loadAccounts, showNotice, t, updateState]);
 
   const startLogin = async (p: OAuthProviderId, isRefresh = false) => {
+    const browser = linkOnly.current ? NO_AUTO_OPEN_BROWSER_ID : selectedBrowser;
     const reqId = nextReq(p);
     clearTimer(p);
     updateState(p, { ...CLEAR_FLOW, status: 'waiting', polling: true, refreshing: isRefresh });
     try {
       snapshots.current[p] = snapshotAuthFiles(responseList(await managementApi.get('/credentials'), 'files'));
       if (!isLatest(p, reqId)) return;
-      const res = await startOAuthLogin({ provider: p, browser: canPick ? selectedBrowser : NO_AUTO_OPEN_BROWSER_ID });
+      const res = await startOAuthLogin({ provider: p, browser: canPick ? browser : NO_AUTO_OPEN_BROWSER_ID });
       if (!isLatest(p, reqId)) { cancelSession(res.state ?? undefined); return; }
       if (!res.state) {
         updateState(p, { url: res.url, state: undefined, status: 'error', error: t('oauth.missingState'), polling: false, refreshing: false });
@@ -220,8 +224,8 @@ export function OAuthLoginPage({
       updateState(p, { url: res.url, state: res.state, userCode: res.userCode ?? undefined, status: 'waiting', polling: true, refreshing: false });
       startPolling(p, res.state);
       if (isRefresh) showNotice({ key: 'oauth.dialog.regenerated' }, 'success');
-      if (shouldAutoOpenWebOAuth(canPick, selectedBrowser, res.url)) window.open(res.url, '_blank', 'noopener,noreferrer');
-      else if (canPick && !res.opened && (res.openError || selectedBrowser !== NO_AUTO_OPEN_BROWSER_ID)) {
+      if (shouldAutoOpenWebOAuth(canPick, browser, res.url)) window.open(res.url, '_blank', 'noopener,noreferrer');
+      else if (canPick && !res.opened && (res.openError || browser !== NO_AUTO_OPEN_BROWSER_ID)) {
         showNotice(res.openError ? t('oauth.openFailedDetail', { error: res.openError }) : t('oauth.openFailed'), 'info');
       }
     } catch (e) {
@@ -282,6 +286,9 @@ export function OAuthLoginPage({
 
   return (
     <section className="page management-page oauth-login-page">
+      {entry ? <CredentialEntryDialog provider={entry} onClose={() => setEntry(null)}
+        onBrowser={manual => { linkOnly.current = manual; setActiveId(entry); void startLogin(entry); }}
+        onImported={count => { showNotice({ key: 'authFiles.uploaded', variables: { count } }, 'success'); void loadAccounts(); }} /> : null}
       <FloatingNotice key={feedback.revision} notice={feedback.notice} onDismiss={feedback.clearNotice} />
       <Notice tone="info" variant="box" className="oauth-intro" title={t('oauth.intro.title')}
         action={(onOpenFeaturedPlugins || onOpenAuthFiles) ? (
@@ -305,7 +312,10 @@ export function OAuthLoginPage({
               accounts={accounts} providerAccounts={list} isWaiting={waiting} actionDisabled={browsersLoading} actionHasPopup actionLoading={browsersLoading}
               actionIsAdd={isAdd} actionTitle={browsersLoading ? t('oauth.browser.detecting') : undefined}
               actionLabel={waiting ? t('oauth.waitingAuthorization') : t(isAdd ? 'oauth.addAccount' : 'oauth.signIn')}
-              onAction={() => { setActiveId(p.id); void startLogin(p.id); }}
+              onAction={() => {
+                if (!directChoice) { setEntry(p.id); return; }
+                setActiveId(p.id); void startLogin(p.id);
+              }}
               onOpenAccounts={onOpenAuthFiles ? () => onOpenAuthFiles(p.id) : undefined} />
           );
         })}

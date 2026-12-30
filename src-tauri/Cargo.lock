@@ -1523,6 +1523,7 @@ dependencies = [
 name = "ecpa-core"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "base64 0.22.1",
  "chrono",
  "ecpa-macros",
@@ -1538,6 +1539,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_norway",
+ "sha1",
  "sha2 0.10.9",
  "tar",
  "tokio",
@@ -1545,6 +1547,8 @@ dependencies = [
  "toml 1.1.3+spec-1.1.0",
  "toml_edit 0.25.17+spec-1.1.0",
  "url",
+ "uuid",
+ "windows 0.62.2",
  "windows-sys 0.59.0",
  "yaml-edit",
  "zip",

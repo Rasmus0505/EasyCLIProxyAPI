@@ -69,6 +69,7 @@ import {
 } from './components/SidebarNavConfig';
 import { usePluginNavEntries } from './usePluginNavEntries';
 import { useCredentialSignInWatch, useSignInAlerts } from './components/useCredentialSignIn';
+import { useCodexAutoRenewWatch } from './components/useCodexAutoRenew';
 import {
   findPluginNavEntry,
   isPluginRoute,
@@ -515,6 +516,7 @@ function AppContent({ connection, switcher, browserMockEnabled, openConnection }
     }
   }, [coreActionBusy, publishStatus, remote]);
   useCredentialSignInWatch(coreReady, remote ? connection.revision : undefined);
+  useCodexAutoRenewWatch(coreReady, remote ? connection.revision : undefined);
   const signInAlerts = useSignInAlerts();
   const [authFilesNavIntent, setAuthFilesNavIntent] = useState<{
     key: number;

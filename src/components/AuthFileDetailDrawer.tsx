@@ -16,6 +16,7 @@ import {
   type CredentialHistoryUsageSummary, type QuotaWindowDefinition, type QuotaWindowUsageEntry, type WindowUsageMetrics,
 } from '../services/credentialWindowUsage';
 import { formatDate, readBoolean, readNumber, readString } from '../services/managementApi';
+import { bindingStatusText, type CodexBindingSummary } from '../services/codexAccountBindings';
 import { canResetQuota, hasPendingClaudeReset } from '../services/quotaActions';
 import { formatQuotaTimestamp, quotaProviderForFile, type AuthFile, type QuotaState } from '../services/quotaService';
 import { formatQuotaReset, quotaResetInstant, useQuotaClock } from '../services/quotaTime';
@@ -52,6 +53,8 @@ type AuthFileDetailDrawerProps = {
   onResetCooldown?: () => void;
   onSignIn?: () => void;
   onCancelSignIn?: () => void;
+  codexBinding?: CodexBindingSummary;
+  onAutoRenew?: () => void;
   onSettings?: () => void;
   onModels?: () => void;
   onExclusions?: () => void;
@@ -178,7 +181,7 @@ export function AuthFileDetailDrawer({
   id, file, providerLabel, iconNode, quota, initialTab, initialHistory, initialWindows,
   receivedAtMs, observedAt, busy, copied, needsSignIn, signingIn, canSignIn, resettingCooldown,
   onClose, onRefreshQuota, onResetQuota, onRefreshToken, onResetCooldown, onSignIn, onCancelSignIn,
-  onSettings, onModels, onExclusions, onCopy, onDelete, onToggle,
+  codexBinding, onAutoRenew, onSettings, onModels, onExclusions, onCopy, onDelete, onToggle,
 }: AuthFileDetailDrawerProps) {
   const { locale, t, formatNumber } = useI18n();
   const privacy = usePrivacyMask();
@@ -280,6 +283,7 @@ export function AuthFileDetailDrawer({
     { label: t('authFiles.models.provider'), value: providerLabel },
     { label: t('authFiles.list.plan'), value: plan || '—' },
     { label: t('authFiles.list.status'), value: `${statusLabel} · ${t('authFiles.priority.button', { priority })}` },
+    ...(codexBinding ? [{ label: t('credentialEntry.autoRenew'), value: bindingStatusText(codexBinding) }] : []),
     ...(expiryMs !== undefined ? [{ label: t('quota.subscriptionExpiry', { time: '' }).replace(/[:：\s]+$/, '') || t('authFiles.list.plan'), value: formatQuotaTimestamp(expiry, locale) }] : []),
     { label: t('authFiles.list.size'), value: fileSize === null ? t('authFiles.unknownSize') : `${Math.ceil(fileSize / 1024)} KB` },
     { label: t('authFiles.list.updated'), value: formatDate(file.modtime ?? file.updated_at ?? file.last_refresh) },
@@ -295,6 +299,7 @@ export function AuthFileDetailDrawer({
             <div className="auth-drawer-title-row">
               <h2 id={`${id}-title`} title={identity || displayName}>{identity || displayName}</h2>
               <span className={`auth-status-badge ${statusTone}`}>{statusLabel}</span>
+              {codexBinding ? <span className="auth-status-badge success"><ShieldCheck size={12} aria-hidden="true" />{t('credentialEntry.autoRenew')}</span> : null}
             </div>
             <div className="auth-drawer-subline">
               <span>{providerLabel}</span>
@@ -342,7 +347,7 @@ export function AuthFileDetailDrawer({
             ) : quota.status === 'idle' ? (
               <div className="auth-drawer-state">
                 <span>{t('quota.notFetched')}</span>
-                <button type="button" className="secondary-button small-button" disabled={disabled || busy} onClick={onRefreshQuota}>
+                <button type="button" className="secondary-button small-button" disabled={busy} onClick={onRefreshQuota}>
                   <RefreshCw size={14} aria-hidden="true" />{t('ui.credQuota.fetchQuotaNow')}
                 </button>
               </div>
@@ -387,6 +392,15 @@ export function AuthFileDetailDrawer({
 
         {activeTab === 'overview' ? (
           <div className="auth-drawer-stack">
+            {codexBinding ? (
+              <section className="auth-drawer-section auth-drawer-card">
+                <div className="auth-drawer-section-head">
+                  <div><h3>{t('credentialEntry.autoRenew')}</h3><small>{bindingStatusText(codexBinding)}</small></div>
+                  {onAutoRenew ? <button type="button" className="secondary-button tiny-button" disabled={busy} onClick={onAutoRenew}><RefreshCw size={12} aria-hidden="true" />{t('credentialEntry.autoRenewNow')}</button> : null}
+                </div>
+                <p className="auth-drawer-muted">{t('credentialEntry.restoreAccount')}</p>
+              </section>
+            ) : null}
             <section className="auth-drawer-section auth-drawer-card">
               <div className="auth-drawer-section-head"><h3>{t('authFiles.list.recent')}</h3></div>
               <AuthFileRequestStatus file={file} summary />
@@ -456,7 +470,7 @@ export function AuthFileDetailDrawer({
         </div>
         <div className="auth-drawer-footer-right">
           {quotaProvider ? (
-            <button type="button" className="secondary-button small-button" disabled={busy || disabled || quota.status === 'loading'} onClick={onRefreshQuota}>
+            <button type="button" className="secondary-button small-button" disabled={busy || quota.status === 'loading'} onClick={onRefreshQuota}>
               <RefreshCw size={14} className={quota.status === 'loading' ? 'spin' : ''} aria-hidden="true" />{t('authFiles.quota.refresh')}
             </button>
           ) : null}

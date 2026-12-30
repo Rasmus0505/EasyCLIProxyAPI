@@ -123,9 +123,9 @@ export function useCredentialReauth() {
   const state = useSyncExternalStore(subscribeReauth, getReauthSnapshot, getReauthSnapshot);
 
   const signInAgain = useCallback(
-    async (file: AuthFile, currentFiles?: readonly AuthFile[]): Promise<ReauthResult> => {
+    async (file: AuthFile, currentFiles?: readonly AuthFile[], linkOnly = false): Promise<ReauthResult> => {
       const mod = await loadReauthModule();
-      return mod.startCredentialReauth(file, currentFiles);
+      return mod.startCredentialReauth(file, currentFiles, linkOnly);
     },
     [],
   );

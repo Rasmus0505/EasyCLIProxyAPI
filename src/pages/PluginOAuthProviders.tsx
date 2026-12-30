@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Notice } from '../components/Notice';
+import { CredentialEntryDialog } from '../components/CredentialEntryDialog';
 import { PluginLogo } from '../components/ProviderLogo';
 import { useI18n } from '../i18n';
 import { pluginOAuthText } from '../i18n/pluginOAuth';
@@ -8,6 +9,7 @@ import { normalizeOAuthProvider, type OAuthAccountSummary } from '../services/au
 import { collectPluginOAuthProviders } from '../services/pluginOAuthProviders';
 import { getPluginTitle, PLUGIN_RESOURCES_REFRESH_EVENT } from '../services/pluginResources';
 import { getPluginSupport, pluginsApi, type PluginListEntry } from '../services/plugins';
+import { NO_AUTO_OPEN_BROWSER_ID } from '../services/oauth';
 import { PluginOAuthDialog } from './PluginOAuthDialog';
 import { fetchOAuthAccounts, OAuthProviderCard } from './PluginShared';
 import './PluginOAuthProviders.css';
@@ -18,6 +20,8 @@ export function PluginOAuthProviders({ builtInProviderIds, browser = 'default', 
   const { t, locale } = useI18n();
   const [plugins, setPlugins] = useState<PluginListEntry[]>([]);
   const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
+  const [entry, setEntry] = useState<string | null>(null);
+  const [linkOnly, setLinkOnly] = useState(false);
   const [completed, setCompleted] = useState<Set<string>>(() => new Set());
   const [accounts, setAccounts] = useState<Map<string, OAuthAccountSummary[]> | null>(null);
   const [error, setError] = useState(false);
@@ -77,6 +81,7 @@ export function PluginOAuthProviders({ builtInProviderIds, browser = 'default', 
 
   const selectedPlugin = plugins.find(p => p.oauthProvider === selectedProvider);
   return <>
+    {entry ? <CredentialEntryDialog provider={entry} onClose={() => setEntry(null)} onBrowser={manual => { setLinkOnly(manual); setSelectedProvider(entry); }} onImported={() => void loadAccounts()} /> : null}
     {error && (
       <Notice tone="error" icon={false} className="plugin-oauth-provider-status" action={
         <button type="button" className="secondary-button" disabled={loading} onClick={() => void load(true)}>
@@ -96,13 +101,13 @@ export function PluginOAuthProviders({ builtInProviderIds, browser = 'default', 
           icon={<PluginLogo src={plugin.logo || plugin.metadata?.logo} size={22} />}
           accounts={accounts} providerAccounts={providerAccounts} providerName={pluginTitle}
           authorized={authorized} actionIsAdd={hasAdd} actionLabel={t(hasAdd ? 'oauth.addAccount' : 'oauth.signIn')}
-          onAction={() => setSelectedProvider(provider)}
+          onAction={() => setEntry(provider)}
           onOpenAccounts={onOpenAuthFiles ? () => onOpenAuthFiles(providerAccounts[0]?.provider ?? provider) : undefined}
         />
       );
     })}
     {selectedPlugin && (
-      <PluginOAuthDialog key={selectedPlugin.oauthProvider} plugin={selectedPlugin} browser={browser}
+      <PluginOAuthDialog key={selectedPlugin.oauthProvider} plugin={selectedPlugin} browser={linkOnly ? NO_AUTO_OPEN_BROWSER_ID : browser}
         onClose={() => setSelectedProvider(null)}
         onCompleted={() => {
           setCompleted(prev => new Set(prev).add(selectedPlugin.oauthProvider!));

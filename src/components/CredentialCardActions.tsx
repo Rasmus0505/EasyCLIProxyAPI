@@ -20,7 +20,7 @@ export function CredentialCardActions(props: CredentialCardActionsProps) {
   return <footer className="auth-card-actions auth-list-cell" data-label={t('authFiles.list.actions')}>
     <div className="auth-list-icon-actions">
       <button type="button" className="secondary-button small-button auth-action-refresh" onClick={props.onRefresh}
-        disabled={props.busy || props.disabled || !props.canRefresh || props.refreshing} aria-label={t('authFiles.quota.refresh')} title={t('authFiles.quota.refresh')}>
+        disabled={props.busy || !props.canRefresh || props.refreshing} aria-label={t('authFiles.quota.refresh')} title={t('authFiles.quota.refresh')}>
         <RefreshCw size={14} className={props.refreshing ? 'spin' : ''} aria-hidden="true" />
       </button>
       <button type="button" className="secondary-button small-button auth-action-settings" aria-label={t('authFiles.action.settings')} onClick={props.onSettings} disabled={settingsDisabled}

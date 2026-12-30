@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Download, ExternalLink, Languages, LoaderCircle, Play, RefreshCw, X } from 'lucide-react';
 import { Checkbox } from '../components/Checkbox';
+import { CredentialEntryDialog } from '../components/CredentialEntryDialog';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Notice } from '../components/Notice';
 import { ThemeSelector } from '../components/ThemeSelector';
@@ -95,6 +96,7 @@ export function EasyModePage({ onExit, theme, setTheme, locale, setLocale }: {
   const [authFiles, setAuthFiles] = useState<Record<string, unknown>[]>([]);
   const [apiCounts, setApiCounts] = useState<Record<ApiSection, number>>(EMPTY_API_COUNTS);
   const [oauthLoggingIn, setOauthLoggingIn] = useState<OAuthProviderId | null>(null);
+  const [entry, setEntry] = useState<OAuthProviderId | null>(null);
   const [oauthAuth, setOauthAuth] = useState<{ provider: OAuthProviderId; url: string } | null>(null);
   const [oauthDeviceCode, setOauthDeviceCode] = useState<{ provider: OAuthProviderId; code: string } | null>(null);
   const oauthFeedback = useAppNotice();
@@ -198,7 +200,7 @@ export function EasyModePage({ onExit, theme, setTheme, locale, setLocale }: {
 
   const handleAuthMethodSelect = (method: AuthMethod) => { setAuthMethod(method); if (guide.active && guide.step === 1) patchGuide({ choice: method }); };
 
-  const handleStartOAuth = async (provider: OAuthProviderId) => {
+  const handleStartOAuth = async (provider: OAuthProviderId, linkOnly: boolean) => {
     if (guide.active && guide.step === 2) patchGuide({ oauthProvider: provider, oauthCompleted: false });
     const generation = ++oauthGeneration.current;
     if (oauthPollTimer.current !== null) window.clearTimeout(oauthPollTimer.current);
@@ -210,7 +212,7 @@ export function EasyModePage({ onExit, theme, setTheme, locale, setLocale }: {
     try {
       const canOpenLocalBrowser = getRuntimeCapabilities().canOpenLocalBrowser;
       const preferred = loadOAuthBrowserPreference();
-      const manualOnly = preferred === NO_AUTO_OPEN_BROWSER_ID;
+      const manualOnly = linkOnly || preferred === NO_AUTO_OPEN_BROWSER_ID;
       const browser = manualOnly ? NO_AUTO_OPEN_BROWSER_ID : (preferred || 'default');
       const result = await startOAuthLogin({ provider, browser: canOpenLocalBrowser ? browser : NO_AUTO_OPEN_BROWSER_ID });
       if (generation !== oauthGeneration.current) return;
@@ -422,6 +424,8 @@ export function EasyModePage({ onExit, theme, setTheme, locale, setLocale }: {
 
   return (
     <section className="page simple-mode-page simple-mode-expanded">
+      {entry ? <CredentialEntryDialog provider={entry} onClose={() => setEntry(null)} onBrowser={linkOnly => void handleStartOAuth(entry, linkOnly)}
+        onImported={count => { showOAuthNotice({ key: 'authFiles.uploaded', variables: { count } }, 'success'); patchGuide({ oauthProvider: entry, oauthCompleted: true }); void refreshSourceStatus(); }} /> : null}
       <h1 className="sr-only">{t('app.nav.easy')}</h1>
       {guide.active ? <div className="guide-dimmed-overlay" /> : null}
 
@@ -549,7 +553,7 @@ export function EasyModePage({ onExit, theme, setTheme, locale, setLocale }: {
                       ) : null}
                       <div className="simple-mode-provider-card-foot">
                         {loggedIn ? <span className="state-pill success"><Check size={12} style={{ marginRight: 4 }} />{t('easyMode.oauth.loggedIn')}</span> : <span className="state-pill neutral">{t('easyMode.status.notLoggedIn')}</span>}
-                        <button type="button" className={`${loggedIn ? 'secondary-button' : 'primary-button'} small-button`} disabled={isLogging || coreNotReady} onClick={() => void handleStartOAuth(provider.id)}>
+                        <button type="button" className={`${loggedIn ? 'secondary-button' : 'primary-button'} small-button`} disabled={isLogging || coreNotReady} onClick={() => setEntry(provider.id)}>
                           {isLogging ? <><LoaderCircle size={14} className="spin" style={{ marginRight: 6 }} />{t('easyMode.oauth.loggingIn')}</> : t(loggedIn ? 'easyMode.oauth.relogin' : 'oauth.startLogin')}
                         </button>
                       </div>

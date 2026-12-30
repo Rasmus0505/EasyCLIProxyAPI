@@ -6,6 +6,7 @@ pub mod auto_update_settings;
 pub mod build_info {
     pub use ecpa_runtime::build_info::*;
 }
+pub mod codex_account;
 pub mod core_config;
 pub mod core_recovery;
 pub mod core_runtime;

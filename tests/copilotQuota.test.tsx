@@ -131,7 +131,7 @@ describe('GitHub Copilot OAuth & Quota', () => {
     expect(withCounts).not.toContain('is-redundant-ratio');
   });
 
-  it('never forwards credentials when token is missing, malformed, runtime-only, disabled, or cache changed', async () => {
+  it('never forwards credentials when token is missing, malformed, runtime-only, or cache changed', async () => {
     get = spyOn(managementApi, 'get');
     post = spyOn(managementApi, 'post');
 
@@ -152,7 +152,7 @@ describe('GitHub Copilot OAuth & Quota', () => {
     expect((await loadQuota(file)).status).toBe('error');
 
     get.mockClear();
-    for (const extra of [{ runtime_only: true }, { runtimeOnly: 'true' }, { disabled: true }, { name: '' }, { auth_index: '' }]) {
+    for (const extra of [{ runtime_only: true }, { runtimeOnly: 'true' }, { name: '' }, { auth_index: '' }]) {
       expect((await loadQuota({ ...file, ...extra })).status).toBe('error');
     }
     expect(get).not.toHaveBeenCalled();

@@ -88,6 +88,14 @@ export const managementApi = {
     const data = Array.from(new Uint8Array(await file.arrayBuffer()));
     return invoke<ManagementJson>('upload_auth_file', { targetRevision, name: file.name, data });
   },
+  uploadAuthFileContent: (name: string, content: string) => {
+    credentialsInFlight = null;
+    return invoke<ManagementJson>('upload_auth_file', {
+      targetRevision: remoteTargetRevision(), name, data: Array.from(new TextEncoder().encode(content)),
+    });
+  },
+  readAuthImportFiles: (paths: string[]) =>
+    invoke<{ name: string; content: string }[]>('read_auth_import_files', { paths }),
   openAuthFilesDirectory: () => invoke<void>('open_auth_files_directory'),
 };
 

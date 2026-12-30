@@ -1,5 +1,5 @@
-import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FileDown, FolderOpen, Gauge, Import, LoaderCircle, LogIn, RefreshCw, Settings2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, FileDown, FolderOpen, Gauge, Import, LoaderCircle, LogIn, RefreshCw, Settings2, ShieldCheck, X } from 'lucide-react';
 import { FloatingNotice, MessageNotice, useAppNotice } from '../appNotice';
 import { AuthFileBatchDialog } from '../components/AuthFileBatchDialog';
 import { AuthFileDetailDrawer, type AuthFileDetailTab } from '../components/AuthFileDetailDrawer';
@@ -13,6 +13,7 @@ import { CardLayoutGrid, CardLayoutSwitch, useCardLayout, useExpandedCards, useS
 import { Checkbox } from '../components/Checkbox';
 import { useConfirmation } from '../components/ConfirmationDialog';
 import { CredentialCardActions } from '../components/CredentialCardActions';
+import { CredentialEntryDialog } from '../components/CredentialEntryDialog';
 import { CredentialTagManager } from '../components/CredentialTagManager';
 import { Dialog } from '../components/Dialog';
 import { DropdownMenu, type DropdownMenuItem } from '../components/DropdownMenu';
@@ -45,6 +46,13 @@ import { formatDate, managementApi, readBoolean, readString, responseList } from
 import { modelMatchesRule, normalizeOAuthExcludedRules, openOAuthModelNames, setOAuthModelsExcluded, type OAuthModelDefinition } from '../services/oauthModels';
 import { loadOAuthModelSettings, saveOAuthModelSettings, type OAuthModelSettings, type OAuthModelTarget } from '../services/oauthModelSettings';
 import { useRuntimeCapabilities } from '../services/platform';
+import {
+  bindingForFile, codexLoginErrorMessage, listCodexBindings, renewCodexCredential,
+  subscribeCodexBindings, type CodexBindingSummary,
+} from '../services/codexAccountBindings';
+import { NO_AUTO_OPEN_BROWSER_ID, loadOAuthBrowserPreference } from '../services/oauth';
+import { onConnectionTargetChange } from '../services/remoteCpa';
+import { OAuthLoginPage } from './ManagementPages';
 import { findPluginLogo, resolveProviderIcon } from '../services/pluginLogos';
 import { captureQuotaCacheGeneration, getQuotaCacheSnapshot, pruneQuotaCache, updateQuotaCache, useQuotaCache } from '../services/quotaCache';
 import { commitFetchedQuota } from '../services/quotaEnrichment';
@@ -86,7 +94,7 @@ const providerName = (file: AuthFile) => {
 };
 const hasQuota = (file: AuthFile) => Boolean(quotaProviderForFile(file));
 const isProblemFile = (file: AuthFile, signInRequiredKeys: Set<string>) =>
-  !readBoolean(file, 'disabled') && (['error', 'warning'].includes(authFileHealth(file).tone) || (Array.isArray(file.cooldowns) && file.cooldowns.length > 0) || signInRequiredKeys.has(quotaKey(file)));
+  signInRequiredKeys.has(quotaKey(file)) || (!readBoolean(file, 'disabled') && (['error', 'warning'].includes(authFileHealth(file).tone) || (Array.isArray(file.cooldowns) && file.cooldowns.length > 0)));
 
 const renderCredentialIcon = (file: AuthFile, plugins: ReturnType<typeof usePluginList>, pluginSize: number) => {
   const key = providerKey(file);
@@ -136,10 +144,23 @@ export function AuthFileManagementPage({ initialProvider, initialStatusFilter, o
   const [modelViewName, setModelViewName] = useState<string | null>(null);
   const [oauthModal, setOauthModal] = useState<OAuthModalState | null>(null);
   const quotas = useQuotaCache();
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [entry, setEntry] = useState<{ target?: AuthFile } | null>(null);
+  const [browserMode, setBrowserMode] = useState<string | null>(null);
+  const [codexBindings, setCodexBindings] = useState<CodexBindingSummary[]>([]);
   const mountedRef = useRef(true);
   const fileRequestRef = useRef(0);
   const cooldownResetPendingRef = useRef(new Set<string>());
+
+  const refreshCodexBindings = useCallback(() => {
+    void listCodexBindings(undefined, true).then((next) => { if (mountedRef.current) setCodexBindings(next); });
+  }, []);
+
+  useEffect(() => {
+    refreshCodexBindings();
+    const unsubscribeTarget = onConnectionTargetChange(refreshCodexBindings);
+    const unsubscribeBindings = subscribeCodexBindings(refreshCodexBindings);
+    return () => { unsubscribeTarget(); unsubscribeBindings(); };
+  }, [refreshCodexBindings]);
   const oauthModelRequestRef = useRef(0);
   const oauthModelSaveRef = useRef(false);
   const plugins = usePluginList();
@@ -194,7 +215,6 @@ export function AuthFileManagementPage({ initialProvider, initialStatusFilter, o
   };
 
   const refreshQuota = async (file: AuthFile) => {
-    if (readBoolean(file, 'disabled')) return;
     const key = quotaKey(file);
     if (getQuotaCacheSnapshot()[key]?.status === 'loading') return;
     const gen = captureQuotaCacheGeneration();
@@ -204,7 +224,7 @@ export function AuthFileManagementPage({ initialProvider, initialStatusFilter, o
 
   const refreshAllQuotas = async (targetFiles: AuthFile[] = files) => {
     if (quotaRefreshing || busy || loading) return;
-    const queryable = targetFiles.filter((f) => !readBoolean(f, 'disabled') && hasQuota(f));
+    const queryable = targetFiles.filter(hasQuota);
     if (!queryable.length) return;
     setQuotaRefreshing(true); setError('');
     try { for (let i = 0; i < queryable.length; i += 4) await Promise.all(queryable.slice(i, i + 4).map(refreshQuota)); }
@@ -300,22 +320,6 @@ export function AuthFileManagementPage({ initialProvider, initialStatusFilter, o
     try { await task(); } catch (e) { setError(String(e)); } finally { setBusy(false); }
   };
 
-  const handleUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const selected = Array.from(event.currentTarget.files ?? []);
-    event.currentTarget.value = '';
-    if (!selected.length) return;
-    await runBusy(async () => {
-      let uploaded = 0;
-      const failures: string[] = [];
-      for (const file of selected) {
-        try { await managementApi.uploadAuthFile(file); uploaded += 1; } catch (e) { failures.push(`${file.name}：${String(e)}`); }
-      }
-      await loadFiles();
-      if (uploaded > 0) showNotice({ key: 'authFiles.uploaded', variables: { count: uploaded } });
-      if (failures.length > 0) setError(t('authFiles.uploadFailed', { count: failures.length, errors: failures.join('; ') }));
-    });
-  };
-
   const refreshToken = async (file: AuthFile) => {
     if (refreshPending.current || busy || loading) return;
     refreshPending.current = true;
@@ -337,17 +341,33 @@ export function AuthFileManagementPage({ initialProvider, initialStatusFilter, o
     void loadFiles(false);
   }, [loadFiles, reauth.completedRevision]);
 
-  const signInAgain = async (file: AuthFile) => {
+  const signInAgain = async (file: AuthFile, linkOnly: boolean) => {
     if (reauth.pending) return;
     const name = shownName(file);
     feedback.clearNotice(); setError('');
-    const result = await reauth.signInAgain(file, files);
+    const result = await reauth.signInAgain(file, files, linkOnly);
     if (!mountedRef.current || result.status === 'cancelled') return;
     lastReauthRevision.current = getCredentialReauthSnapshot().completedRevision;
     if (result.status === 'success') { showNotice({ key: result.replacedFile ? 'authFiles.signIn.successReplaced' : 'authFiles.signIn.success', variables: { name } }, 'success'); await loadFiles(false); }
     else if (result.status === 'identity-changed') { setError(t('authFiles.signIn.identityChanged', { name, observed: privacy.text(result.observedAccount, [result.observedAccount]) })); await loadFiles(false); }
     else if (result.status === 'ambiguous' || result.status === 'unconfirmed') { setError(t(result.status === 'ambiguous' ? 'authFiles.signIn.ambiguous' : 'authFiles.signIn.unconfirmed', { name })); await loadFiles(false); }
     else setError(t('authFiles.signIn.failed', { name, error: result.error || t('oauth.authFailed') }));
+  };
+
+  const autoRenewCodex = async (file: AuthFile, binding: CodexBindingSummary) => {
+    if (busy) return;
+    const name = shownName(file);
+    setBusy(true); setError('');
+    try {
+      await renewCodexCredential(file, binding);
+      showNotice({ key: 'credentialEntry.autoRenewSuccess', variables: { name } }, 'success');
+      await loadFiles(false);
+      refreshCodexBindings();
+    } catch (cause) {
+      setError(t('credentialEntry.autoRenewFailed', { name, error: codexLoginErrorMessage(cause) }));
+    } finally {
+      if (mountedRef.current) setBusy(false);
+    }
   };
 
   const toggleStatus = async (file: AuthFile) => {
@@ -396,12 +416,21 @@ export function AuthFileManagementPage({ initialProvider, initialStatusFilter, o
 
   const isFiltered = Boolean(filter.trim() || tagFilter || untaggedOnly || providerFilter !== 'all' || statusFilter !== 'all');
   const scopeFiles = isFiltered ? visibleFiles : files;
-  const queryableCount = scopeFiles.filter((f) => !readBoolean(f, 'disabled') && hasQuota(f)).length;
+  const queryableCount = scopeFiles.filter(hasQuota).length;
   const detailFile = detailTarget ? files.find((item) => quotaKey(item) === detailTarget.key) ?? null : null;
 
   return (
     <section className="page management-page auth-files-page">
       {confirmationDialog}
+      {entry ? <CredentialEntryDialog target={entry.target} onClose={() => setEntry(null)}
+        onBrowser={linkOnly => {
+          if (entry.target) { void signInAgain(entry.target, linkOnly); return; }
+          setBrowserMode(linkOnly ? NO_AUTO_OPEN_BROWSER_ID : loadOAuthBrowserPreference() || 'default');
+        }}
+        onImported={count => { showNotice({ key: 'authFiles.uploaded', variables: { count } }); refreshCodexBindings(); void loadFiles(false); }} /> : null}
+      {browserMode ? <Dialog size="lg" title={t('oauth.addAccount')} scrollable onClose={() => { setBrowserMode(null); void loadFiles(false); }}>
+        <OAuthLoginPage selectedBrowser={browserMode} directChoice />
+      </Dialog> : null}
       <header className="auth-files-heading">
         <div>
           <h2>{t('authFiles.title')}</h2>
@@ -426,8 +455,7 @@ export function AuthFileManagementPage({ initialProvider, initialStatusFilter, o
           <button type="button" className="secondary-button small-button" onClick={() => void refreshAllQuotas(scopeFiles)} disabled={loading || busy || quotaRefreshing || queryableCount === 0}>
             <RefreshCw size={15} className={quotaRefreshing ? 'spin' : ''} />{t('authFiles.toolbar.refreshQuota')}
           </button>
-          <button type="button" className="primary-button small-button" onClick={() => fileInputRef.current?.click()} disabled={busy}><Import size={15} />{t('authFiles.import')}</button>
-          <input ref={fileInputRef} type="file" accept=".json,application/json" multiple hidden onChange={(e) => void handleUpload(e)} />
+          <button type="button" className="primary-button small-button" onClick={() => setEntry({})} disabled={busy}><Import size={15} />{t('authFiles.import')}</button>
         </div>
       </header>
 
@@ -558,6 +586,8 @@ export function AuthFileManagementPage({ initialProvider, initialStatusFilter, o
                       </div>
                       <div className="auth-list-cell auth-list-status" data-label={t('authFiles.list.status')}>
                         <span className={`auth-status-badge ${needsSignIn ? 'error' : hasCooldown && !health.disabled ? 'warning' : health.tone}`} title={needsSignIn && health.message ? health.message : statusLabel}>{statusLabel}</span>
+                        {bindingForFile(codexBindings, file) ? <span className="auth-status-badge success" title={t('credentialEntry.autoRenewReady')}><ShieldCheck size={11} />{t('credentialEntry.autoRenew')}</span> : null}
+                        {needsSignIn && disabled ? <span className="auth-status-badge neutral">{t('authFiles.status.disabled')}</span> : null}
                         {layout === 'compact' ? (
                           <button type="button" className="secondary-button tiny-button auth-card-glance-toggle" onClick={() => toggleGlance(key)} aria-expanded={!glance}
                             aria-label={`${t(glance ? 'cardLayout.details.show' : 'cardLayout.details.hide')}: ${identity || displayName}`} title={t(glance ? 'cardLayout.details.show' : 'cardLayout.details.hide')}>
@@ -569,7 +599,7 @@ export function AuthFileManagementPage({ initialProvider, initialStatusFilter, o
                       <div className="auth-list-cell auth-list-usage" data-label={t('authFiles.usage.title')}><AuthFileUsageSummary file={file} history={historyByKey[key]} /></div>
                       <div className="auth-list-cell auth-list-quota" data-label={t('authFiles.list.quota')}>
                         {quotaProvider ? (
-                          <AuthFileQuotaPanel compact dense quota={quota} file={file} disabled={busy || disabled} windowUsage={windowsByKey[key]}
+                          <AuthFileQuotaPanel compact dense quota={quota} file={file} disabled={busy} windowUsage={windowsByKey[key]}
                             onInspectWindow={() => openDetails(key, 'quota')} onRefresh={() => void refreshQuota(file)}
                             onReset={quotaProvider === 'codex' || quotaProvider === 'claude' ? () => void resetQuota(file, quota) : undefined} />
                         ) : <span className="auth-list-muted">{t('authFiles.list.noQuota')}</span>}
@@ -589,7 +619,7 @@ export function AuthFileManagementPage({ initialProvider, initialStatusFilter, o
                               {signingIn ? (
                                 <button type="button" className="secondary-button small-button" onClick={reauth.cancel}>{t('common.cancel')}</button>
                               ) : canReauthenticate(file) ? (
-                                <button type="button" className="primary-button small-button" disabled={busy || Boolean(reauth.pending)} aria-label={`${t('authFiles.signIn.action')}: ${identity || displayName}`} onClick={() => void signInAgain(file)}>
+                                <button type="button" className="primary-button small-button" disabled={busy || Boolean(reauth.pending)} aria-label={`${t('authFiles.signIn.action')}: ${identity || displayName}`} onClick={() => setEntry({ target: file })}>
                                   <LogIn size={14} aria-hidden="true" />{t('authFiles.signIn.action')}
                                 </button>
                               ) : null}
@@ -647,8 +677,10 @@ export function AuthFileManagementPage({ initialProvider, initialStatusFilter, o
             onClose={() => setDetailTarget(null)} onRefreshQuota={() => void refreshQuota(detailFile)}
             onResetQuota={targetQuotaProvider === 'codex' || targetQuotaProvider === 'claude' ? () => void resetQuota(detailFile, targetQuota) : undefined}
             onRefreshToken={() => void refreshToken(detailFile)} onResetCooldown={targetCooldownIndex ? () => void resetCooldown(detailFile) : undefined}
-            onSignIn={() => void signInAgain(detailFile)} onCancelSignIn={reauth.cancel} onSettings={() => setSettingsName(targetName)}
+            onSignIn={() => { setDetailTarget(null); setEntry({ target: detailFile }); }} onCancelSignIn={reauth.cancel} onSettings={() => setSettingsName(targetName)}
             onModels={() => openCredentialModels(detailFile)} onCopy={() => void copyWithFeedback(targetName, setCopied, () => setError(t('common.copyFailed')))}
+            codexBinding={bindingForFile(codexBindings, detailFile)}
+            onAutoRenew={bindingForFile(codexBindings, detailFile) ? () => void autoRenewCodex(detailFile, bindingForFile(codexBindings, detailFile)!) : undefined}
             onDelete={() => void deleteFile(detailFile)} onToggle={() => void toggleStatus(detailFile)} />
         );
       })() : null}

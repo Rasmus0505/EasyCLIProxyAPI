@@ -23,6 +23,7 @@ use ecpa_core::agent_shared::{
 use ecpa_core::core_config::effective_agent_api_key;
 use ecpa_core::runtime::{AppHandle, State};
 use ecpa_core::{AgentConfigStatusCache, GuiConfigState};
+use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -167,6 +168,46 @@ pub(crate) async fn account_switch_import_cpa_oauth(entries: Vec<CpaImportSelect
 pub(crate) async fn account_switch_import_json(platform: String, payload: String) -> Result<ImportBatchResult, String> {
     let platform = SwitchPlatformId::parse(&platform)?;
     run_blocking("JSON import", move || import_json_payload(&AccountVault::open_default()?, platform, &payload)).await
+}
+
+#[ecpa_macros::ecpa_command]
+pub(crate) async fn account_switch_import_codex_account(
+    gui_config_state: State<'_, GuiConfigState>,
+    email: String, password: String, totp_secret: String, proxy: Option<String>,
+) -> Result<ImportBatchResult, String> {
+    let configured = gui_config_state.snapshot().ok().map(|value| value.proxy_url);
+    let proxy = proxy
+        .filter(|value| !value.trim().is_empty())
+        .or(configured)
+        .filter(|value| !value.trim().is_empty());
+    let login = ecpa_core::codex_account::login_codex_account(
+        &email,
+        &password,
+        &totp_secret,
+        proxy.as_deref(),
+        std::time::Duration::from_secs(180),
+    )
+    .await?;
+    let payload = serde_json::to_string(&json!([{
+        "type": "codex",
+        "email": login.email,
+        "access_token": login.access_token,
+        "refresh_token": login.refresh_token,
+        "id_token": login.id_token,
+        "account_id": login.account_id,
+        "plan_type": login.plan_type,
+        "expired": login.expires_at,
+        "last_refresh": login.obtained_at,
+    }]))
+    .map_err(|_| "无法生成 Codex 账号记录".to_string())?;
+    run_blocking("Codex account import", move || {
+        import_json_payload(
+            &AccountVault::open_default()?,
+            SwitchPlatformId::Codex,
+            &payload,
+        )
+    })
+    .await
 }
 
 #[ecpa_macros::ecpa_command]

@@ -87,7 +87,7 @@ export type {
 };
 
 type FileFilter = { name: string; extensions: string[] };
-type FileDialogOptions = { title?: string; defaultPath?: string; filters?: FileFilter[] };
+type FileDialogOptions = { title?: string; defaultPath?: string; filters?: FileFilter[]; directory?: boolean };
 export const open = (
   options: FileDialogOptions & { directory?: boolean; multiple?: false },
 ): Promise<string | null> => {
@@ -100,6 +100,18 @@ export const open = (
     });
   }
   return nativeOpen(options);
+};
+export const openMany = async (options: FileDialogOptions): Promise<string[]> => {
+  if (isWebUi()) {
+    const path = await requestServerPathPicker({
+      title: options.title,
+      defaultPath: options.defaultPath,
+      directory: options.directory,
+      filters: options.filters,
+    });
+    return path ? [path] : [];
+  }
+  return (await nativeOpen({ ...options, multiple: true })) ?? [];
 };
 export const save = (options: FileDialogOptions): Promise<string | null> => {
   if (isWebUi()) {

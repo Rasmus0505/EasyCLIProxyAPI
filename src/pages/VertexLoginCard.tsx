@@ -42,7 +42,8 @@ export function VertexLoginCard() {
 function VertexImportDialog({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const privacy = usePrivacyMask();
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [pasted, setPasted] = useState('');
   const [location, setLocation] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -55,11 +56,19 @@ function VertexImportDialog({ onClose }: { onClose: () => void }) {
     if (busy.current) return;
     setError('');
     setResult(null);
-    if (!file) { setError(t('oauth.vertex.fileRequired')); return; }
+    const selected = pasted.trim() ? [new File([pasted], 'vertex.json', { type: 'application/json' })] : files;
+    if (!selected.length) { setError(t('oauth.vertex.fileRequired')); return; }
     busy.current = true;
     setLoading(true);
     try {
-      setResult(await importVertexCredential(file, location));
+      if (selected.length > 100 || selected.some(item => item.size > 4 * 1024 * 1024)) throw new Error(t('credentialEntry.failed'));
+      let saved = 0;
+      for (const item of selected) {
+        try { setResult(await importVertexCredential(item, location)); saved++; }
+        catch { continue; }
+      }
+      if (saved !== selected.length) setError(t('credentialEntry.partial', { saved, failed: selected.length - saved }));
+      else { setFiles([]); setPasted(''); }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -87,11 +96,12 @@ function VertexImportDialog({ onClose }: { onClose: () => void }) {
           <div className="vertex-file-picker">
             <button ref={chooseFile} type="button" className="secondary-button compact-button" disabled={loading}
               onClick={() => fileInput.current?.click()}><Upload size={16} aria-hidden="true" />{t('oauth.vertex.chooseFile')}</button>
-            <span title={file?.name}>{file?.name || t('oauth.vertex.noFile')}</span>
+            <span>{files.length > 1 ? `${files.length} JSON` : files[0]?.name || t('oauth.vertex.noFile')}</span>
           </div>
-          <input ref={fileInput} type="file" accept=".json,application/json" disabled={loading}
+          <input ref={fileInput} type="file" multiple accept=".json,application/json" disabled={loading}
             hidden aria-label={t('oauth.vertex.file')}
-            onChange={event => { setFile(event.currentTarget.files?.[0] ?? null); setError(''); setResult(null); }} />
+            onChange={event => { setFiles(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ''; setPasted(''); setError(''); setResult(null); }} />
+          <textarea rows={3} disabled={loading} spellCheck={false} placeholder={t('credentialEntry.paste')} value={pasted} onChange={event => { setFiles([]); setPasted(event.target.value); setResult(null); }} />
         </div>
         <label className="vertex-login-field">
           <span>{t('oauth.vertex.location')}</span>

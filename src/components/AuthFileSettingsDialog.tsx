@@ -3,10 +3,10 @@ import { Check, LoaderCircle, Search, Settings2, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { normalizeAuthFileTags } from '../services/authFiles';
 import { loadAuthFileSettings, saveAuthFileSettings, type AuthFileSettingsDraft, type BooleanOverride } from '../services/authFileSettings';
+import { loadCredentialModelCatalog } from '../services/oauthModelSettings';
 import { parseCredentialTagInput } from '../services/credentialTags';
-import { managementApi } from '../services/managementApi';
 import { modelSearchText, type ModelOption } from '../services/modelService';
-import { modelMatchesRule, normalizeOAuthExcludedRules, oauthModelCandidates, oauthModelsFromPayload, setOAuthModelsExcluded, type OAuthModelDefinition } from '../services/oauthModels';
+import { modelMatchesRule, normalizeOAuthExcludedRules, oauthModelCandidates, setOAuthModelsExcluded, type OAuthModelDefinition } from '../services/oauthModels';
 import { Checkbox } from './Checkbox';
 import { CredentialAdvancedFields, CredentialHeadersEditor, credentialProviderKey } from './CredentialAdvancedFields';
 import { Dialog } from './Dialog';
@@ -54,9 +54,8 @@ export function AuthFileSettingsDialog({ name, displayName = name, provider = ''
       .then((value) => { if (active) { setOriginal(value); setDraft(value); } })
       .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : String(reason)); })
       .finally(() => { if (active) setLoading(false); });
-    void managementApi.get('/credentials/models', { name })
-      .then((payload) => {
-        const catalog = oauthModelsFromPayload(payload);
+    void loadCredentialModelCatalog(name, credentialProviderKey(name, provider))
+      .then((catalog) => {
         if (!active) return;
         setModels(catalog);
         setPickerModels(catalog.map((m) => ({ name: m.id, alias: m.displayName })));

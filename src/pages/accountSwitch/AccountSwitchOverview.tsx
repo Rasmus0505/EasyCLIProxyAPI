@@ -15,7 +15,7 @@ import {
 } from './AccountSwitchParts';
 
 type OverviewTab = AccountSwitchCategoryFilter | 'all-accounts';
-type AddAccountTab = 'local' | 'oauth' | 'cpa' | 'json';
+type AddAccountTab = 'local' | 'account' | 'cpa' | 'json';
 
 interface AccountSwitchOverviewProps {
   platforms: PlatformRuntimeStatus[];
@@ -37,7 +37,7 @@ interface AccountSwitchOverviewProps {
 }
 
 const preferredAddTab = (item: PlatformRuntimeStatus): AddAccountTab =>
-  item.localCredential.detected || item.installed ? 'local' : item.supportsOauth ? 'oauth' : item.supportsCpaImport ? 'cpa' : 'json';
+  item.localCredential.detected || item.installed ? 'local' : item.platform === 'codex' ? 'account' : item.supportsCpaImport ? 'cpa' : 'json';
 
 const availableRank = (item: PlatformRuntimeStatus) =>
   item.localCredential.detected ? 0 : item.running ? 1 : item.installed ? 2 : 3;

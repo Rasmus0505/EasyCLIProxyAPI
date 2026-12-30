@@ -890,7 +890,7 @@ async function callCopilotQuota(file: AuthFile): Promise<QuotaState> {
   const unavailable = () => new Error(quotaText('quota.service.copilot.unavailable'));
   const authIndex = normalizeAuthIndex(file.auth_index ?? file.authIndex);
   const name = readString(file, 'name').trim();
-  if (credentialQuotaPlugin(file) || !authIndex || !name || booleanValue(file.disabled) === true || isRuntimeOnly(file)) throw unavailable();
+  if (credentialQuotaPlugin(file) || !authIndex || !name || isRuntimeOnly(file)) throw unavailable();
   const gen = captureQuotaCacheGeneration();
   try {
     const cred = parseBody(await managementApi.get('/credentials/download', { name }));
@@ -947,7 +947,6 @@ async function loadQuotaSnapshot(file: AuthFile, locale: AppLocale = getCurrentL
   const provider = providerForFile(file);
   if (!provider) return { status: 'error', rows: [], error: quotaText('quota.service.error.unsupportedProvider') };
   try {
-    if (booleanValue(file.disabled) === true) throw new Error(quotaText('quota.fileDisabled'));
     if (provider === 'copilot') return await callCopilotQuota(file);
     if (provider === 'meta') return await callMetaQuota(file);
     const authIndex = normalizeAuthIndex(file.auth_index ?? file.authIndex);

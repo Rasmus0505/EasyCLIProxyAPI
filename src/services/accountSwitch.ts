@@ -102,6 +102,13 @@ export interface OAuthSessionView {
   account: AccountSummary | null;
 }
 
+export interface CodexAccountImportInput {
+  email: string;
+  password: string;
+  totpSecret: string;
+  proxy?: string;
+}
+
 export type PlatformVisualMeta = {
   id: SwitchPlatformId;
   category: PlatformCategory;
@@ -143,6 +150,8 @@ export const accountSwitchApi = {
   previewCpaOauth: (platform?: SwitchPlatformId) => invoke<CpaImportCandidate[]>('account_switch_preview_cpa_oauth', { platform: platform ?? null }),
   importCpaOauth: (entries: CpaImportSelection[]) => invoke<ImportBatchResult>('account_switch_import_cpa_oauth', { entries }),
   importJson: (platform: SwitchPlatformId, payload: string) => invoke<ImportBatchResult>('account_switch_import_json', { platform, payload }),
+  importCodexAccount: (input: CodexAccountImportInput) =>
+    invoke<ImportBatchResult>('account_switch_import_codex_account', { ...input }),
   exportJson: (platform: SwitchPlatformId, accountIds?: string[]) => invoke<string>('account_switch_export_json', { platform, accountIds: optionalIds(accountIds) }),
   startOauth: (platform: SwitchPlatformId) => invoke<OAuthSessionView>('account_switch_oauth_start', { platform }),
   pollOauth: (sessionId: string) => invoke<OAuthSessionView>('account_switch_oauth_poll', { sessionId }),

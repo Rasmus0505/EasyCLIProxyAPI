@@ -133,7 +133,13 @@ describe('credential sign-in detection and error classification', () => {
 
   it('ignores review-only 403, request errors, transient upstream failures, cancellations, and quota limits', () => {
     expect(credentialNeedsSignIn(claude())).toBe(false);
-    expect(credentialNeedsSignIn(expired({ disabled: true }))).toBe(false);
+    expect(credentialNeedsSignIn(expired({ disabled: true }))).toBe(true);
+    const disabled = codex({ disabled: true, status: 'disabled' });
+    expect(credentialNeedsSignIn(disabled)).toBe(false);
+    expect(credentialNeedsSignIn({ ...disabled, requires_sign_in: true })).toBe(true);
+    expect(credentialNeedsSignIn({ ...disabled, renewal_state: 'expired_sign_in_required' })).toBe(true);
+    expect(credentialNeedsSignIn(disabled, { status: 'error', rows: [], errorStatus: 401 })).toBe(true);
+    expect(credentialNeedsSignIn(disabled, { status: 'error', rows: [], errorStatus: 429 })).toBe(false);
     expect(credentialNeedsSignIn(expired({ status_code: 403, status_message: 'HTTP 403 Forbidden' }))).toBe(false);
     expect(credentialNeedsSignIn(expired({ status_code: 403, status_message: 'permission_denied' }))).toBe(false);
     expect(credentialNeedsSignIn(expired({ status_code: 400, status_message: 'invalid_request_error' }))).toBe(false);
@@ -157,8 +163,8 @@ describe('credential sign-in detection and error classification', () => {
     expect(canReauthenticate(expired({ provider: 'codex' }))).toBe(true);
     expect(canReauthenticate(expired({ provider: 'openai' }))).toBe(true);
     expect(canReauthenticate(expired({ provider: 'anti-gravity' }))).toBe(true);
-    expect(canReauthenticate(expired({ provider: 'devin' }))).toBe(false);
-    expect(canReauthenticate(expired({ provider: 'kimi' }))).toBe(false);
+    expect(canReauthenticate(expired({ provider: 'devin' }))).toBe(true);
+    expect(canReauthenticate(expired({ provider: 'kimi' }))).toBe(true);
   });
 });
 

@@ -142,6 +142,7 @@
 .auth-drawer-meta-grid dd { margin: 0; color: var(--text-primary); font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
 .auth-drawer-note { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--border-secondary); }
 .auth-drawer-note > p { margin: 0; color: var(--text-primary); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.auth-drawer-muted { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
 .auth-drawer-model-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .auth-drawer-excluded-box {
   display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-secondary); border-radius: var(--radius-md);

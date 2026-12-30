@@ -81,7 +81,7 @@ export async function loadPluginCredentialQuota(file: AuthFile): Promise<QuotaSt
     }
     if (gen !== captureQuotaCacheGeneration()) throw new Error('Connection changed during quota lookup');
     const authIndex = normalizeAuthIndex(file.auth_index ?? file.authIndex);
-    if (!plugin || !authIndex || file.disabled === true) throw new Error('Plugin quota is unavailable for this credential');
+    if (!plugin || !authIndex) throw new Error('Plugin quota is unavailable for this credential');
     return parsePluginCredentialQuota(await managementApi.post(`/plugins/${encodeURIComponent(plugin)}/quota`, { auth_index: authIndex }));
   } catch (reason) {
     const code = reason && typeof reason === 'object'

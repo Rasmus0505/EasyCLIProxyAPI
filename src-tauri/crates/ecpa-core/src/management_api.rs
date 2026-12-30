@@ -211,6 +211,37 @@ pub(crate) async fn upload_auth_file(
     send_management_value(builder, "Failed to upload credential file").await
 }
 
+#[derive(Serialize)]
+pub struct AuthImportFile {
+    name: String,
+    content: String,
+}
+
+#[ecpa_macros::ecpa_command]
+pub(crate) fn read_auth_import_files(paths: Vec<String>) -> Result<Vec<AuthImportFile>, String> {
+    if paths.len() > 100 {
+        return Err("Too many files selected".to_string());
+    }
+    let mut files = Vec::with_capacity(paths.len());
+    for raw_path in paths {
+        let path = std::path::PathBuf::from(raw_path);
+        let name = path.file_name().and_then(|value| value.to_str()).unwrap_or_default().to_string();
+        if !name.to_ascii_lowercase().ends_with(".json") {
+            return Err(format!("{name}: only JSON files are supported"));
+        }
+        let metadata = fs::metadata(&path).map_err(|error| format!("{name}: {error}"))?;
+        if !metadata.is_file() {
+            return Err(format!("{name}: not a file"));
+        }
+        if metadata.len() > 4 * 1024 * 1024 {
+            return Err(format!("{name}: file is too large"));
+        }
+        let content = fs::read_to_string(&path).map_err(|error| format!("{name}: {error}"))?;
+        files.push(AuthImportFile { name, content });
+    }
+    Ok(files)
+}
+
 fn open_core_managed_directory(
     app: &crate::runtime::AppHandle, gui_config_state: &GuiConfigState, label: &str,
     resolve: impl FnOnce(&str, &Path) -> Result<std::path::PathBuf, String>,

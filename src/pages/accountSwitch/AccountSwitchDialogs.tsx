@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, Check, ChevronDown, ChevronUp, Copy, Download, ExternalLink, Eye, EyeOff,
-  KeyRound, LoaderCircle, Pencil, Plus, RefreshCw, ShieldAlert, Sparkles, Tag, Trash2, X,
+  AlertTriangle, Check, ChevronDown, ChevronUp, Copy, Download, Eye, EyeOff,
+  KeyRound, Pencil, Plus, RefreshCw, ShieldAlert, Tag, Trash2, X,
 } from 'lucide-react';
 import { Checkbox } from '../../components/Checkbox';
 import { Dialog } from '../../components/Dialog';
@@ -10,18 +10,19 @@ import { Switch } from '../../components/Switch';
 import { Tabs, type TabItem } from '../../components/Tabs';
 import { useI18n } from '../../i18n';
 import { usePrivacyMask } from '../../privacy';
-import { openExternalUrl } from '../../services/appSettings';
 import { copyTextToClipboard } from '../../services/clipboard';
+import { isTauri, openMany } from '../../services/platform';
+import { managementApi } from '../../services/managementApi';
 import {
   accountSwitchApi, type AccountGroup, type AccountSummary, type CpaImportCandidate,
-  type GroupAction, type OAuthSessionView, type PlatformRuntimeStatus,
+  type GroupAction, type PlatformRuntimeStatus,
   type SwitchAccountOptions, type SwitchPlatformId,
 } from '../../services/accountSwitch';
 import { cx, errorText, isProxyMode, toggleListValue, toggleSetValue } from './AccountSwitchHelpers';
 import { BusyButton, SwitchDialogActions, SyncTargetsChecklist } from './AccountSwitchParts';
 
-type AddTab = 'local' | 'oauth' | 'cpa' | 'json';
-const ADD_TABS: readonly AddTab[] = ['local', 'oauth', 'cpa', 'json'];
+type AddTab = 'local' | 'account' | 'cpa' | 'json';
+const ADD_TABS: readonly AddTab[] = ['local', 'account', 'cpa', 'json'];
 const GROUP_COLOR_PRESETS = ['#3b82f6', '#10b981', '#8b5cf6', '#f59e0b', '#ec4899', '#64748b'];
 const PRESERVED_EXPORT_KEYS = new Set(['format', 'platform', 'planType', 'plan', 'source']);
 
@@ -52,12 +53,25 @@ export function AddAccountDialog({
   const [tab, setTab] = useState<AddTab>(initialTab);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [oauthSession, setOauthSession] = useState<OAuthSessionView | null>(null);
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [accountEmail, setAccountEmail] = useState('');
+  const [accountPassword, setAccountPassword] = useState('');
+  const [accountTotp, setAccountTotp] = useState('');
+  const [accountProxy, setAccountProxy] = useState('');
   const [cpaCandidates, setCpaCandidates] = useState<CpaImportCandidate[]>([]);
   const [cpaLoading, setCpaLoading] = useState(false);
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
   const [jsonText, setJsonText] = useState('');
+  const jsonInput = useRef<HTMLInputElement>(null);
+  const loadJsonFiles = (contents: string[]) => {
+    if (!contents.length) return;
+    try {
+      const accounts = contents.flatMap(content => {
+        const parsed = JSON.parse(content.replace(/^\uFEFF/, ''));
+        return Array.isArray(parsed?.accounts) ? parsed.accounts : [parsed].flat();
+      });
+      setJsonText(JSON.stringify(accounts, null, 2));
+    } catch { setError(t('credentialEntry.failed')); }
+  };
 
   const tabItems: TabItem<AddTab>[] = ADD_TABS.map((value) => ({
     value, id: `as-add-tab-${value}`, panelId: `as-add-panel-${value}`, label: t(`accountSwitch.addDialog.tab.${value}`),
@@ -98,40 +112,8 @@ export function AddAccountDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, platform]);
 
-  useEffect(() => {
-    if (!oauthSession || oauthSession.status !== 'pending') return undefined;
-    let cancelled = false;
-    const timer = window.setInterval(async () => {
-      try {
-        const next = await accountSwitchApi.pollOauth(oauthSession.sessionId);
-        if (cancelled) return;
-        setOauthSession(next);
-        if (next.status === 'completed' && next.account) {
-          onImported(t('accountSwitch.msg.importedLocal', { label: mask.text(next.account.label) }));
-          onClose();
-        } else if (next.status === 'error') {
-          setError(next.error ?? 'OAuth failed');
-        }
-      } catch (err) {
-        if (!cancelled) setError(errorText(err));
-      }
-    }, 2000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [oauthSession, onClose, onImported, t, mask]);
-
-  const handleCancelOauth = async () => {
-    if (!oauthSession) return;
-    await accountSwitchApi.cancelOauth(oauthSession.sessionId).catch(() => undefined);
-    setOauthSession(null);
-  };
-
   const handleSelectPlatform = (nextPlatform: SwitchPlatformId) => {
     if (nextPlatform === platform || !onPlatformChange) return;
-    if (oauthSession?.status === 'pending') void handleCancelOauth();
-    else setOauthSession(null);
     setError(null);
     onPlatformChange(nextPlatform);
   };
@@ -140,7 +122,7 @@ export function AddAccountDialog({
     <Dialog
       title={t('accountSwitch.addDialog.title', { platform: status.displayName })}
       className="config-dialog account-switch-dialog"
-      onClose={() => { if (oauthSession?.status === 'pending') void handleCancelOauth(); onClose(); }}
+      onClose={onClose}
       dismissOnBackdrop
     >
       <div className="as-dialog-body">
@@ -193,47 +175,38 @@ export function AddAccountDialog({
           </div>
         ) : null}
 
-        {tab === 'oauth' ? (
-          <div id="as-add-panel-oauth" role="tabpanel" className="as-tab-panel">
-            {!status.supportsOauth ? (
-              <p className="as-dialog-hint">{t('accountSwitch.addDialog.oauthUnsupported', { platform: status.displayName })}</p>
-            ) : !oauthSession ? (
-              <div className="as-oauth-start-box">
-                <p className="as-dialog-hint">{status.displayName} · Official OAuth (Direct)</p>
-                <BusyButton
-                  busy={busy}
-                  spinnerSize={15}
-                  icon={<Sparkles size={15} aria-hidden="true" />}
-                  label={t('accountSwitch.addDialog.oauthStart')}
-                  onClick={() => void runBusy(async () => {
-                    const session = await accountSwitchApi.startOauth(platform);
-                    setOauthSession(session);
-                    if (session.authUrl) void openExternalUrl({ url: session.authUrl }).catch(() => undefined);
-                  })}
-                />
-              </div>
+        {tab === 'account' ? (
+          <div id="as-add-panel-account" role="tabpanel" className="as-tab-panel">
+            {platform !== 'codex' ? (
+              <p className="as-dialog-hint">{t('accountSwitch.addDialog.accountUnsupported', { platform: status.displayName })}</p>
             ) : (
-              <div className="as-oauth-pending-box">
-                <div className="as-oauth-status-row"><LoaderCircle size={16} className="spin" aria-hidden="true" /><span>{t('accountSwitch.addDialog.oauthWaiting')}</span></div>
-                {oauthSession.userCode ? (
-                  <div className="as-device-code-row">
-                    <code>{oauthSession.userCode}</code>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => void copyTextToClipboard(oauthSession.userCode ?? '').then(() => { setCopiedCode(true); window.setTimeout(() => setCopiedCode(false), 1800); }).catch(() => undefined)}
-                    >
-                      {copiedCode ? <Check size={14} /> : <Copy size={14} />}<span>{t('accountSwitch.addDialog.oauthCopyCode')}</span>
-                    </button>
-                  </div>
-                ) : null}
+              <div className="as-account-form">
+                <p className="as-dialog-hint">{t('accountSwitch.addDialog.accountHint')}</p>
+                <label><span>{t('credentialEntry.accountEmail')}</span><input type="email" autoComplete="username" value={accountEmail} onChange={(event) => setAccountEmail(event.currentTarget.value)} disabled={busy} /></label>
+                <label><span>{t('credentialEntry.accountPassword')}</span><input type="password" autoComplete="current-password" value={accountPassword} onChange={(event) => setAccountPassword(event.currentTarget.value)} disabled={busy} /></label>
+                <label><span>{t('credentialEntry.accountTotp')}</span><input type="password" autoComplete="one-time-code" spellCheck={false} value={accountTotp} onChange={(event) => setAccountTotp(event.currentTarget.value)} disabled={busy} /></label>
+                <label><span>{t('credentialEntry.accountProxy')}</span><input type="text" spellCheck={false} placeholder={t('credentialEntry.accountProxyPlaceholder')} value={accountProxy} onChange={(event) => setAccountProxy(event.currentTarget.value)} disabled={busy} /></label>
                 <div className="as-dialog-panel-actions">
-                  {oauthSession.authUrl ? (
-                    <button type="button" className="primary-button" onClick={() => void openExternalUrl({ url: oauthSession.authUrl! }).catch(() => undefined)}>
-                      <ExternalLink size={14} aria-hidden="true" /><span>{t('accountSwitch.addDialog.oauthOpenBrowser')}</span>
-                    </button>
-                  ) : null}
-                  <button type="button" className="secondary-button" onClick={() => void handleCancelOauth()}>{t('accountSwitch.addDialog.oauthCancel')}</button>
+                  <BusyButton
+                    busy={busy}
+                    disabled={!accountEmail.trim() || !accountPassword}
+                    icon={<KeyRound size={15} aria-hidden="true" />}
+                    label={t('accountSwitch.addDialog.accountImport')}
+                    onClick={() => void runBusy(async () => {
+                      const batch = await accountSwitchApi.importCodexAccount({
+                        email: accountEmail.trim(),
+                        password: accountPassword,
+                        totpSecret: accountTotp.trim(),
+                        proxy: accountProxy.trim() || undefined,
+                      });
+                      if (batch.errors.length > 0 && batch.imported === 0 && batch.updated === 0) {
+                        setError(batch.errors.join('; '));
+                        return;
+                      }
+                      onImported(t('accountSwitch.msg.importedBatch', { imported: batch.imported, updated: batch.updated }));
+                      onClose();
+                    })}
+                  />
                 </div>
               </div>
             )}
@@ -286,8 +259,22 @@ export function AddAccountDialog({
 
         {tab === 'json' ? (
           <div id="as-add-panel-json" role="tabpanel" className="as-tab-panel">
-            <textarea className="as-json-textarea" rows={8} value={jsonText} onChange={(e) => setJsonText(e.target.value)} placeholder={t('accountSwitch.addDialog.jsonPlaceholder')} />
+            <textarea className="as-json-textarea" rows={8} spellCheck={false} value={jsonText} onChange={(e) => setJsonText(e.target.value)} placeholder={t('accountSwitch.addDialog.jsonPlaceholder')} />
+            <input ref={jsonInput} type="file" multiple hidden accept=".json,application/json" onChange={event => {
+              const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = '';
+              void runBusy(async () => {
+                if (files.length > 100 || files.some(file => file.size > 4 * 1024 * 1024)) throw new Error(t('credentialEntry.failed'));
+                loadJsonFiles(await Promise.all(files.map(file => file.text())));
+              });
+            }} />
             <div className="as-dialog-panel-actions">
+              <button type="button" className="secondary-button" disabled={busy} onClick={() => {
+                if (!isTauri()) { jsonInput.current?.click(); return; }
+                void runBusy(async () => {
+                  const paths = await openMany({ title: t('credentialEntry.files'), filters: [{ name: 'JSON', extensions: ['json'] }] });
+                  if (paths.length) loadJsonFiles((await managementApi.readAuthImportFiles(paths)).map(file => file.content));
+                });
+              }}>{t('credentialEntry.files')}</button>
               <BusyButton
                 busy={busy}
                 disabled={!jsonText.trim()}

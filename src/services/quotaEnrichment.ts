@@ -15,7 +15,7 @@ export function persistVerifiedCodexSubscription(file: AuthFile, quota: QuotaSta
     updatedAt: quota.subscriptionSyncedAt,
   };
   saveCodexSubscription(file, snapshot);
-  void syncCodexSubscriptionToCredentialFile(file, snapshot);
+  if (!file.disabled) void syncCodexSubscriptionToCredentialFile(file, snapshot);
 }
 
 export function commitFetchedQuota(generation: number, file: AuthFile, quota: QuotaState) {

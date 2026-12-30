@@ -29,6 +29,18 @@ type OAuthModelSettingsApi = {
 const exclusionsPath = '/config/oauth/excluded-models';
 const exclusionWrites = new WeakMap<OAuthModelSettingsApi, Promise<void>>();
 
+export async function loadCredentialModelCatalog(
+  name: string,
+  provider: string,
+  api: Pick<OAuthModelSettingsApi, 'get'> = managementApi,
+): Promise<OAuthModelDefinition[]> {
+  const credential = await api.get('/credentials/models', { name });
+  const models = oauthModelsFromPayload(credential);
+  if (models.length || !provider.trim()) return models;
+  const channel = await api.get(`/routing/model-definitions/${encodeURIComponent(provider.trim())}`);
+  return oauthModelsFromPayload(channel);
+}
+
 async function readExclusions(api: OAuthModelSettingsApi): Promise<Record<string, unknown>> {
   try {
     const value = await api.get(exclusionsPath);
@@ -87,19 +99,37 @@ export const loadOAuthModelSettings = async (
   target: OAuthModelTarget,
   api: OAuthModelSettingsApi = managementApi,
 ): Promise<OAuthModelSettings> => {
+  if (target.scope === 'credential') {
+    let catalogError = '';
+    let models: OAuthModelDefinition[] = [];
+    try {
+      models = oauthModelsFromPayload(await api.get('/credentials/models', { name: target.name }));
+    } catch (error) {
+      catalogError = String(error);
+    }
+    const payload = await api.get('/credentials/download', { name: target.name });
+    const excludedRules = authFileExcludedRulesFromPayload(payload);
+    if (!models.length && !excludedRules.includes('*') && target.provider.trim()) {
+      try {
+        models = oauthModelsFromPayload(await api.get(`/routing/model-definitions/${encodeURIComponent(target.provider.trim())}`));
+      } catch (error) {
+        catalogError = String(error);
+      }
+    }
+    return {
+      target,
+      models: oauthModelCandidates(models, excludedRules),
+      excludedRules,
+      catalogError,
+    };
+  }
   const [catalog, payload] = await Promise.all([
-    (target.scope === 'credential'
-      ? api.get('/credentials/models', { name: target.name })
-      : api.get(`/routing/model-definitions/${encodeURIComponent(target.provider)}`))
+    api.get(`/routing/model-definitions/${encodeURIComponent(target.provider)}`)
       .then((definitions) => ({ models: oauthModelsFromPayload(definitions), error: '' }))
       .catch((error: unknown) => ({ models: [] as OAuthModelDefinition[], error: String(error) })),
-    target.scope === 'credential'
-      ? api.get('/credentials/download', { name: target.name })
-      : readExclusions(api),
+    readExclusions(api),
   ]);
-  const excludedRules = target.scope === 'credential'
-    ? authFileExcludedRulesFromPayload(payload)
-    : oauthExcludedRulesFromPayload(payload, target.provider);
+  const excludedRules = oauthExcludedRulesFromPayload(payload, target.provider);
   return {
     target,
     models: oauthModelCandidates(catalog.models, excludedRules),

@@ -1,11 +1,12 @@
 import { authFileHealth } from './authFileHealth';
-import { authFileCooldownResetIndex, authFileName, dedupeAuthFiles, isOAuthCredentialFile } from './authFiles';
+import { authFileCooldownResetIndex, authFileName, dedupeAuthFiles, isOAuthCredentialFile, setOAuthCredentialFileDisabled } from './authFiles';
 import { invalidateCredentialsCache, isRecord, managementApi, readBoolean, readString, responseList } from './managementApi';
 import { getOAuthStatus, loadOAuthBrowserPreference, NO_AUTO_OPEN_BROWSER_ID, openOAuthUrl, startOAuthLogin } from './oauth';
 import { getQuotaCacheSnapshot, updateQuotaCache } from './quotaCache';
 import { idleQuota, quotaKey, type QuotaState } from './quotaService';
 import {
   credentialProvider,
+  credentialNeedsSignIn,
   currentCredentialConnectionFingerprint,
   hasStrongCredentialIdentity,
   isHealthyCredentialForReplacement,
@@ -322,7 +323,7 @@ subscribeObservedCredentialFiles((files, fp) => {
   if (resolvedIds.length) acknowledgePendingCredentialReauths(resolvedIds);
 });
 
-export async function startCredentialReauth(file: AuthFile, currentFiles?: readonly AuthFile[]): Promise<ReauthResult> {
+export async function startCredentialReauth(file: AuthFile, currentFiles?: readonly AuthFile[], linkOnly = false): Promise<ReauthResult> {
   const name = readString(file, 'name');
   const provider = credentialProvider(file);
   if (!name || !REAUTH_PROVIDERS.has(provider)) return { status: 'error', error: 'unsupported OAuth provider' };
@@ -344,7 +345,7 @@ export async function startCredentialReauth(file: AuthFile, currentFiles?: reado
 
   try {
     const preferred = loadOAuthBrowserPreference();
-    const manualOnly = preferred === NO_AUTO_OPEN_BROWSER_ID;
+    const manualOnly = linkOnly || preferred === NO_AUTO_OPEN_BROWSER_ID;
     const browser = manualOnly ? NO_AUTO_OPEN_BROWSER_ID : (preferred || 'default');
     const started = await startOAuthLogin({ provider, browser });
     if (!isAlive()) return { status: 'cancelled' };
@@ -368,8 +369,19 @@ export async function startCredentialReauth(file: AuthFile, currentFiles?: reado
         invalidateCredentialsCache();
         const freshFiles = dedupeAuthFiles(responseList(await managementApi.get('/credentials'), 'files'));
         if (currentCredentialConnectionFingerprint() !== fp) return { status: 'cancelled' };
-        const rec = reconcileCredentialReauth(baseline, freshFiles, getQuotaCacheSnapshot());
+        const disabled = readBoolean(file, 'disabled');
+        const renewed = disabled && freshFiles.find(candidate => readString(candidate, 'name') === name && readBoolean(candidate, 'disabled')
+          && sameCredentialIdentity(baseline.targetIdentity, resolveCredentialAccountIdentity(candidate)) && !credentialNeedsSignIn(candidate)
+          && hasChangedEvidence(buildEvidence(candidate), baseline.providerCredentials.find(item => item.fileName === name)));
+        const rec: CredentialReauthReconciliation = renewed ? { status: 'confirmed', file: renewed, replacedOldFile: false }
+          : reconcileCredentialReauth(baseline, freshFiles, getQuotaCacheSnapshot());
         if (rec.status === 'confirmed') {
+          if (disabled && !readBoolean(rec.file, 'disabled')) {
+            if (rec.replacedOldFile && baseline.providerCredentials.some(item => item.fileName === authFileName(rec.file))) return { status: 'ambiguous' };
+            await setOAuthCredentialFileDisabled(rec.file, true);
+            if (!isAlive()) return { status: 'cancelled' };
+            rec.file.disabled = true;
+          }
           clearStaleQuotaErrorsFor([file, rec.file]);
           let replacedFile: string | undefined;
           let observed = freshFiles;

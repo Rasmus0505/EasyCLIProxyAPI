@@ -39,7 +39,8 @@ test('edge accounts expose exhausted, unknown, disabled and upstream-error state
   expect((await quota('codex-unknown-quota.json')).rows[0].remainingPercent).toBeNull();
   expect((await quota('antigravity-empty-quota.json')).status).toBe('error');
   expect((await quota('xai-paid-api.json')).rows[0].remainingPercent).toBeNull();
-  expect((await quota('codex-disabled.json')).status).toBe('error');
+  expect((await quota('codex-disabled.json')).status).toBe('success');
+  expect((await files()).find(file => file.name === 'codex-disabled.json')?.disabled).toBe(true);
   expect(await quota('claude-expired.json')).toMatchObject({ status: 'error', error: 'HTTP 401: Mock OAuth token expired' });
 });
 

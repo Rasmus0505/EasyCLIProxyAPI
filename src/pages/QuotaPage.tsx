@@ -3,6 +3,7 @@ import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Gauge, List
 import { FloatingNotice, MessageNotice, useAppNotice } from '../appNotice';
 import { AuthFileDetailDrawer } from '../components/AuthFileDetailDrawer';
 import { Button } from '../components/Button';
+import { CredentialEntryDialog } from '../components/CredentialEntryDialog';
 import { CardLayoutGrid, CardLayoutSwitch, useCardLayout, useExpandedCards, useSettledHeights, type StackedColumns } from '../components/CardLayout';
 import { useConfirmation } from '../components/ConfirmationDialog';
 import { EmptyState } from '../components/EmptyState';
@@ -108,6 +109,7 @@ export function QuotaPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [detailKey, setDetailKey] = useState<string | null>(null);
+  const [entry, setEntry] = useState<AuthFile | null>(null);
   const [copiedName, setCopiedName] = useState('');
   const plugins = usePluginList();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -143,7 +145,7 @@ export function QuotaPage() {
       setAllCredentials(listed);
       const listedIndexes = new Set(listed.map((f) => normalizeAuthIndex(f.auth_index ?? f.authIndex)).filter(Boolean));
       const allFiles = sortAuthFilesByPriority([...listed, ...zaiFiles.filter((f) => { const idx = normalizeAuthIndex(f.auth_index); return idx && !listedIndexes.has(idx); })]);
-      const nextFiles = allFiles.filter((f) => !readBoolean(f, 'disabled') && quotaProviderForFile(f));
+      const nextFiles = allFiles.filter(quotaProviderForFile);
       setFiles(nextFiles);
       setFilesLoadedAtMs(Date.now());
       pruneQuotaCache(new Set(allFiles.map(quotaKey)));
@@ -176,12 +178,12 @@ export function QuotaPage() {
 
   const signInRequiredKeys = useMemo(() => new Set(credentialsNeedingSignIn(allCredentials, quotas).map(quotaKey)), [allCredentials, quotas]);
 
-  const signInAgain = useCallback(async (file: AuthFile) => {
+  const signInAgain = useCallback(async (file: AuthFile, linkOnly: boolean) => {
     if (reauth.pending) return;
     const name = privacy.credentialName(file);
     feedback.clearNotice();
     setError('');
-    const result = await reauth.signInAgain(file, allCredentials);
+    const result = await reauth.signInAgain(file, allCredentials, linkOnly);
     if (!mountedRef.current || result.status === 'cancelled') return;
     lastReauthRevision.current = getCredentialReauthSnapshot().completedRevision;
     if (result.status === 'success') {
@@ -253,6 +255,8 @@ export function QuotaPage() {
   return (
     <section className="page management-page quota-page" aria-label={t('quota.title')}>
       {confirmationDialog}
+      {entry ? <CredentialEntryDialog target={entry} onClose={() => setEntry(null)} onBrowser={linkOnly => void signInAgain(entry, linkOnly)}
+        onImported={count => { showNotice({ key: 'authFiles.uploaded', variables: { count } }); void loadFiles(); }} /> : null}
       {error ? <MessageNotice message={error} onDismiss={() => setError('')} /> : null}
       <FloatingNotice key={feedback.revision} notice={feedback.notice} onDismiss={feedback.clearNotice} />
       <OAuthPageToolbar icon={<Gauge size={18} />} summary={toolbarSummary}>
@@ -304,7 +308,7 @@ export function QuotaPage() {
                     onSaveNote={(nextNote) => saveCredentialNote(file, nextNote)}
                     signIn={signInRequiredKeys.has(key) ? {
                       pending: reauth.pending === fileName, busy: Boolean(reauth.pending),
-                      onSignIn: canReauthenticate(file) ? () => void signInAgain(file) : undefined,
+                      onSignIn: canReauthenticate(file) ? () => setEntry(file) : undefined,
                       onCancel: reauth.cancel, ...(copyUrl ? { copyUrl, onCopyLink: () => copySignInLink(copyUrl) } : {}),
                     } : undefined} />
                 );
@@ -329,7 +333,7 @@ export function QuotaPage() {
           signingIn={reauth.pending === detailRawName} canSignIn={canReauthenticate(detailFile)} resettingCooldown={false}
           onClose={() => setDetailKey(null)} onRefreshQuota={() => void refreshOne(detailFile)}
           onResetQuota={detailProvider === 'codex' || detailProvider === 'claude' ? () => void resetQuota(detailFile, detailQuota) : undefined}
-          onSignIn={() => void signInAgain(detailFile)} onCancelSignIn={reauth.cancel} onCopy={() => copyFileName(detailRawName)} />
+          onSignIn={() => { setDetailKey(null); setEntry(detailFile); }} onCancelSignIn={reauth.cancel} onCopy={() => copyFileName(detailRawName)} />
       ) : null}
     </section>
   );
@@ -398,6 +402,7 @@ export const QuotaCard = memo(function QuotaCard({ file, quota, windowUsage, onR
           <div className="quota-identity-text">
             <div className="quota-identity-title-row">
               <strong title={name}>{name}</strong>
+              {disabled ? <small>{t('authFiles.status.disabled')}</small> : null}
               {onSaveNote && !editingNote ? <button type="button" className="icon-button quiet tiny-button quota-note-edit" title={noteActionLabel} aria-label={noteActionLabel} onClick={() => { setNoteDraft(rawNote); setEditingNote(true); }}><Pencil size={12} aria-hidden="true" /></button> : null}
             </div>
             {note && !editingNote ? <small className="quota-account-note" title={note}>{note}</small> : null}
@@ -430,7 +435,7 @@ export const QuotaCard = memo(function QuotaCard({ file, quota, windowUsage, onR
           <small>{t(signIn.pending ? 'authFiles.signIn.waiting' : 'authFiles.signIn.hint')}</small>
         </Notice>
       ) : null}
-      {quota.status === 'idle' ? <div className="quota-card-message"><span>{disabled ? t('quota.fileDisabled') : t('quota.notFetched')}</span><button type="button" className="secondary-button compact-button" onClick={onRefresh} disabled={disabled}>{disabled ? t('quota.disabled') : t('quota.fetch')}</button></div> : null}
+      {quota.status === 'idle' ? <div className="quota-card-message"><span>{t('quota.notFetched')}</span><button type="button" className="secondary-button compact-button" onClick={onRefresh}>{t('quota.fetch')}</button></div> : null}
       {quota.status === 'loading' ? <div className="quota-card-message"><LoaderCircle size={18} className="spin" />{t(quota.pendingAction === 'reset' ? 'quota.resetting' : 'quota.querying')}</div> : null}
       {quota.status === 'error' && !signIn ? <Notice tone="error" variant="text" className="quota-card-error" icon={<AlertCircle size={18} />}>{t('authFiles.quota.failed')}{quota.error ? <small>{privacy.text(quota.error)}</small> : null}</Notice> : null}
       {quota.status === 'success' && (provider === 'codex' || provider === 'claude') && (hasCreditBalance || resetExpiries.length > 0) ? (
@@ -482,7 +487,7 @@ export const QuotaCard = memo(function QuotaCard({ file, quota, windowUsage, onR
       {quota.status !== 'idle' || showResetAction ? (
         <div className="quota-card-actions">
           {showResetAction ? <button type="button" className="secondary-button tiny-button quota-reset-footer" onClick={onReset} disabled={!canResetQuota(file, quota)} title={t('quota.reset')}>{t(hasPendingClaudeReset(file) ? 'quota.claude.retry' : 'quota.reset')}</button> : null}
-          {quota.status !== 'idle' ? <button type="button" className="secondary-button tiny-button" onClick={onRefresh} disabled={disabled || quota.status === 'loading'} title={disabled ? t('quota.fileDisabled') : t('quota.refresh')}><RefreshCw size={12} className={quota.status === 'loading' ? 'spin' : ''} aria-hidden="true" />{t('authFiles.quota.refresh')}</button> : null}
+          {quota.status !== 'idle' ? <button type="button" className="secondary-button tiny-button" onClick={onRefresh} disabled={quota.status === 'loading'} title={t('quota.refresh')}><RefreshCw size={12} className={quota.status === 'loading' ? 'spin' : ''} aria-hidden="true" />{t('authFiles.quota.refresh')}</button> : null}
           {onInspect && quota.status === 'success' ? <button type="button" className="secondary-button tiny-button quota-inspect-button" onClick={onInspect}>{t('authFiles.list.details')}</button> : null}
         </div>
       ) : null}
